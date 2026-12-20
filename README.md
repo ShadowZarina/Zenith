@@ -10,7 +10,7 @@ Every item is a **Star**. A star can represent a person, task, organization, not
 
 A **constellation** is the visible connected shape made by stars inside one star system. It is derived from the graph, not saved as a separate folder or object.
 
-## Product rules
+## Product Rules
 
 - A new galaxy starts with one `General` star system.
 - Every star belongs to one star system.
@@ -20,7 +20,7 @@ A **constellation** is the visible connected shape made by stars inside one star
 - Stars can share tags across systems, but tags never create connections automatically.
 - The canvas supports adding stars, moving them, connecting them, and removing a selected connection.
 
-## Current canvas prototype
+## Current Canvas Prototype
 
 The first prototype opens directly into a seeded `General` system with placeholder stars. It uses in-memory data only, so refreshing resets the graph. The focus is the canvas loop: select a star, activate its Connect control, choose another star, then see the constellation take shape.
 
@@ -28,7 +28,7 @@ Visual assets, palettes, typography, final node states, and motion are intention
 
 ## Responsibilities
 
-| Area | Home | Xiaoha |
+| Area | Home | Xiaohua |
 | --- | --- | --- |
 | Product behavior | Owns product rules, scope, hierarchy, and build order | Reviews that proposed behavior remains understandable in the interface |
 | Technical direction | Owns the data model, graph state, connection policy, canvas interactions, and integration decisions | Builds the front-end presentation around the agreed behavior |
@@ -36,7 +36,7 @@ Visual assets, palettes, typography, final node states, and motion are intention
 | Visual system | Supplies technical constraints and placeholder contracts | Owns the visual brief, assets, colors, typography, spacing, motion, and final component treatments |
 | Shared work | Reviews priorities, acceptance checks, and user feedback | Reviews priorities, acceptance checks, and user feedback |
 
-## Planned stack
+## Planned Stack
 
 | Tool | Purpose |
 | --- | --- |
@@ -49,8 +49,8 @@ Visual assets, palettes, typography, final node states, and motion are intention
 
 ## Project documents
 
-- [Product brief](docs/prd/README.md)
+- [Product Brief](docs/prd/README.md)
 - [Architecture](docs/prd/architecture.md)
-- [Technical features](docs/prd/technical-features.md)
-- [Design guide](docs/prd/design.md)
-- [Canvas connection prototype plan](docs/canvas-prototype/connection-spike-plan.md)
+- [Technical Features](docs/prd/technical-features.md)
+- [Design Guide](docs/prd/design.md)
+- [Canvas Connection Prototype Plan](docs/canvas-prototype/connection-spike-plan.md)
