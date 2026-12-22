@@ -4,9 +4,19 @@
   "workspaces": {
     "": {
       "name": "cisconnections-canvas-prototype",
+    },
+    "Zenith/backend": {
+      "name": "@zenith/backend",
+      "version": "0.1.0",
+      "dependencies": {
+        "mongodb": "6.22.0",
+      },
+    },
+    "Zenith/frontend": {
+      "name": "@zenith/frontend",
+      "version": "0.1.0",
       "dependencies": {
         "@xyflow/react": "^12.9.0",
-        "mongodb": "6.22.0",
         "react": "^19.2.0",
         "react-dom": "^19.2.0",
       },
@@ -62,6 +72,10 @@
     "@xyflow/react": ["@xyflow/react@12.12.0", "", { "dependencies": { "@xyflow/system": "0.0.83", "classcat": "^5.0.3", "zustand": "^4.4.0" }, "peerDependencies": { "@types/react": ">=17", "@types/react-dom": ">=17", "react": ">=17", "react-dom": ">=17" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-74oXI0Rgm1Eu33cHQAd74J6oVgCH9mbFyTVQbsGgp2kmWwh0HdtBr2VP04z8mbPD+M/xO69nqG5dDEt7/EN2rQ=="],
 
     "@xyflow/system": ["@xyflow/system@0.0.83", "", { "dependencies": { "@types/d3-drag": "^3.0.7", "@types/d3-interpolate": "^3.0.4", "@types/d3-selection": "^3.0.10", "@types/d3-transition": "^3.0.8", "@types/d3-zoom": "^3.0.8", "d3-drag": "^3.0.0", "d3-interpolate": "^3.0.1", "d3-selection": "^3.0.0", "d3-zoom": "^3.0.0" } }, "sha512-a//eDjez3WZF47aaPTfVUDD0OINOq+WVwBZCRTqG+m0a5euX8EwlJ4jMY1Wxz0Ocj4xOeekJ70V22Pq0ll8RJw=="],
+
+    "@zenith/backend": ["@zenith/backend@workspace:Zenith/backend"],
+
+    "@zenith/frontend": ["@zenith/frontend@workspace:Zenith/frontend"],
 
     "bson": ["bson@6.10.4", "", {}, "sha512-WIsKqkSC0ABoBJuT1LEX+2HEvNmNKKgnTAyd0fL8qzK4SH2i9NXg+t08YtdZp/V9IZ33cxe3iV4yM0qg8lMQng=="],
 
