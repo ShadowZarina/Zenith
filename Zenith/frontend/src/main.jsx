@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { CanvasPrototype } from "./features/canvas-prototype/CanvasPrototype.jsx";
+import { App } from "./app/App.jsx";
 import "./styles.css";
+import "./app/shell.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("The app root is missing.");
 
-createRoot(root).render(<StrictMode><CanvasPrototype /></StrictMode>);
+createRoot(root).render(<StrictMode><App /></StrictMode>);

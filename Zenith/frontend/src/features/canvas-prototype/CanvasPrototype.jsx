@@ -12,8 +12,8 @@ import { createFlowNodes, getStarCenter, updateMeasurements } from "./flow-nodes
 const nodeTypes = { star: StarNode };
 const edgeTypes = { connection: ConnectionEdge };
 
-export function CanvasPrototype() {
-  const state = usePrototypeGraph();
+export function CanvasPrototype({ graph, dispatchGraph, system, navigationContext, canEdit, renderStarInspector }) {
+  const state = usePrototypeGraph(graph, dispatchGraph, canEdit);
   const flow = useRef(null);
   const canvas = useRef(null);
   const [pointer, setPointer] = useState(null);
@@ -42,10 +42,11 @@ export function CanvasPrototype() {
 
   const handleNodeChanges = useCallback((changes) => {
     setMeasurements((current) => updateMeasurements(current, changes));
+    if (!canEdit) return;
     const positions = changes.flatMap((change) => change.type === "position" && change.position
       ? [{ id: change.id, position: change.position }] : []);
     if (positions.length) state.dispatch({ type: "move", positions });
-  }, [state.dispatch]);
+  }, [canEdit, state.dispatch]);
 
   function handleKeys(event) {
     if (event.defaultPrevented) return;
@@ -55,19 +56,18 @@ export function CanvasPrototype() {
     }
     const target = event.target;
     if (target.closest("input, textarea, select, button, [contenteditable='true']")) return;
-    if ((event.key === "Delete" || event.key === "Backspace") && state.selectedEdge) {
+    if (canEdit && (event.key === "Delete" || event.key === "Backspace") && state.selectedEdge) {
       event.preventDefault(); state.actions.removeConnection(state.selectedEdge); setMenu(null);
     }
   }
 
   return (
-    <main className="prototype-shell" onKeyDown={handleKeys}>
+    <section className="prototype-shell" aria-label={`${system.name} star system`} onKeyDown={handleKeys}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b p-3">
         <div>
-          <h1 className="font-semibold">CISCOnnections · Canvas prototype</h1>
-          <p className="text-sm mt-1">Universe / Prototype galaxy / General</p>
+          <h2 className="font-semibold">{system.name}</h2>
+          <p className="text-sm mt-1">{navigationContext.universe.name} / {navigationContext.galaxy.name} / {system.name}</p>
         </div>
-        <span className="text-sm">Session only · refresh resets the canvas</span>
       </header>
       <div className="flex flex-wrap items-center gap-3 border-b px-3 py-2" aria-label="Canvas information">
         <span>{state.graph.stars.length} stars</span>
@@ -76,7 +76,7 @@ export function CanvasPrototype() {
         {source && <button onClick={() => { state.clearSelection(); setPointer(null); }}>Cancel connection</button>}
       </div>
       <CanvasActions.Provider value={state.actions}>
-        <div ref={canvas} className="canvas" tabIndex={0} aria-label="General star system canvas"
+        <div ref={canvas} className="canvas" tabIndex={0} aria-label={`${system.name} star system canvas`}
           onPointerMove={(event) => {
             if (source && flow.current) setPointer(flow.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
           }}
@@ -87,9 +87,17 @@ export function CanvasPrototype() {
             onNodesChange={handleNodeChanges}
             onNodeClick={(_, node) => { setMenu(null); state.selectStar(node.id); }}
             onEdgeClick={(_, edge) => { setMenu(null); state.selectEdge(edge.id); }}
+            onEdgesChange={(changes) => {
+              const selected = changes.find((change) => change.type === "select" && change.selected);
+              if (selected && selected.id !== state.selectedEdge) {
+                setMenu(null);
+                state.selectEdge(selected.id);
+              }
+            }}
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
               state.selectEdge(edge.id);
+              if (!canEdit) return;
               const rect = canvas.current?.getBoundingClientRect();
               if (rect) setMenu({ id: edge.id,
                 x: Math.max(0, Math.min(event.clientX - rect.left, rect.width - 150)),
@@ -99,7 +107,7 @@ export function CanvasPrototype() {
             onPaneClick={() => { state.clearSelection(); setMenu(null); }}
             onMoveStart={() => setMenu(null)}
             onNodeDragStart={() => setMenu(null)}
-            nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null}
+            nodesDraggable={canEdit} nodesConnectable={false} edgesReconnectable={false} deleteKeyCode={null}
             elevateEdgesOnSelect={false}
             colorMode="dark"
             fitView fitViewOptions={{ padding: 0.25 }} minZoom={0.25} maxZoom={2}
@@ -114,8 +122,9 @@ export function CanvasPrototype() {
               </ViewportPortal>
             )}
             {card && cardTarget && (
-                <EdgeQuickCard key={card.id} edge={card} sourceName={starName(card.source)} targetStar={cardTarget}
+                <EdgeQuickCard key={card.id} edge={card} sourceName={starName(card.source)} targetStar={cardTarget} canEdit={canEdit}
                   onSave={({ label, tags }) => {
+                    if (!canEdit) return;
                     state.dispatch({ type: "update-connection", id: card.id, label, tags });
                     state.closeCard(); canvas.current?.focus();
                   }}
@@ -125,7 +134,7 @@ export function CanvasPrototype() {
                   }} />
             )}
           </ReactFlow>
-          {menu && (
+          {canEdit && menu && (
             <div className="edge-menu" role="group" aria-label="Connection actions"
               style={{ left: menu.x, top: menu.y }}>
               <button autoFocus onClick={() => {
@@ -137,8 +146,9 @@ export function CanvasPrototype() {
       </CanvasActions.Provider>
       <footer className="border-t px-3 py-2 text-sm">
         <p role="status" aria-live="polite">{state.message}</p>
-        <p className="mt-1">Drag stars to move them. Select a link to edit its name and tags or delete it. Isolated stars are not constellations.</p>
+        <p className="mt-1">{canEdit ? "Drag stars to move them. Select a link to edit its name and tags or delete it." : "Viewer preview: select stars and links, pan or zoom to explore."} Isolated stars are not constellations.</p>
+        {renderStarInspector?.(state.graph.stars.find((star) => star.id === state.selectedStar) ?? null)}
       </footer>
-    </main>
+    </section>
   );
 }

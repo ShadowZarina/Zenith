@@ -1,0 +1,20 @@
+.zenith-shell { min-height: 100dvh; }
+.zenith-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid var(--border); background: var(--surface-panel); }
+.zenith-header h1, .zenith-page h2 { font-weight: 600; }
+.zenith-page { display: grid; justify-items: start; gap: 12px; padding: 16px; }
+.zenith-entities { display: grid; gap: 8px; }
+.zenith-entities button { padding: 8px 12px; }
+.zenith-shell.is-system { display: flex; flex-direction: column; }
+.zenith-system { display: flex; flex: 1; min-width: 0; }
+.zenith-system .prototype-shell { width: 100%; height: auto; min-width: 0; flex: 1; grid-template-rows: auto auto minmax(320px, 1fr) auto; overflow: visible; }
+.zenith-header button[aria-pressed="true"] { border-color: var(--text-primary); background: var(--surface-hover); }
+.zenith-placeholder { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+.zenith-placeholder h3, .zenith-inspector h3 { font-weight: 600; }
+.zenith-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.zenith-shell button:disabled, .zenith-shell button:disabled:hover { background: var(--surface-control); opacity: 0.65; cursor: default; }
+.zenith-inspector { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.zenith-status { padding: 8px 12px; border-top: 1px solid var(--border); background: var(--surface-panel); font-size: 12px; }
+.zenith-status-list { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+.zenith-status-list > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.zenith-status-list dd { color: var(--text-muted); }
+.zenith-system .edge-card dd { overflow-wrap: anywhere; }

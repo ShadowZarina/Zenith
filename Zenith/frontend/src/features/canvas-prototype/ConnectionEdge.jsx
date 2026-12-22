@@ -11,11 +11,11 @@ export function ConnectionEdge(props) {
       {typeof props.label === "string" && props.label && (
         <text x={x} y={y - 20} textAnchor="middle" className="edge-text">{props.label}</text>
       )}
-      <foreignObject x={x - 14} y={y - 14} width={28} height={28}>
+      {actions.canEdit && <foreignObject x={x - 14} y={y - 14} width={28} height={28}>
         <button className="edge-delete nodrag nopan" aria-label="Delete connection"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => { event.stopPropagation(); actions.removeConnection(props.id); }}>×</button>
-      </foreignObject>
+      </foreignObject>}
     </g>
   );
 }

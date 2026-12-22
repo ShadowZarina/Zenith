@@ -13,7 +13,7 @@ export function StarNode({ id, data, selected }) {
       <Handle id="in" className="star-center-handle" type="target" position={Position.Left} isConnectable={false} />
       <button className="star-name nodrag nopan" aria-label={`Select ${data.name}`}
         onClick={(event) => { event.stopPropagation(); actions.selectStar(id); }}>{data.name}</button>
-      {data.isSource ? <span className="star-action">Source selected</span> : data.choosingTarget ? (
+      {!actions.canEdit ? <span className="star-action">{selected ? "Selected" : "Select to inspect"}</span> : data.isSource ? <span className="star-action">Source selected</span> : data.choosingTarget ? (
         <button className="nodrag nopan" onClick={(event) => {
           event.stopPropagation(); actions.chooseTarget(id);
         }} aria-label={`Connect to ${data.name}`}>Link here</button>

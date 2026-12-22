@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NodeToolbar, Position, useStore, useViewport } from "@xyflow/react";
 import { STAR_HEIGHT, STAR_WIDTH } from "./flow-nodes.js";
 
-export function EdgeQuickCard({ edge, sourceName, targetStar, onSave, onClose, onRemove }) {
+export function EdgeQuickCard({ edge, sourceName, targetStar, canEdit, onSave, onClose, onRemove }) {
   const [label, setLabel] = useState(edge.label ?? "");
   const [tags, setTags] = useState((edge.tags ?? []).join(", "));
   const { x, y, zoom } = useViewport();
@@ -28,7 +28,7 @@ export function EdgeQuickCard({ edge, sourceName, targetStar, onSave, onClose, o
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}>
       <p>{sourceName} — {targetStar.name}</p>
-      <form onSubmit={(event) => {
+      {canEdit ? <form onSubmit={(event) => {
         event.preventDefault(); onSave({ label, tags: tags.split(",") });
       }}>
         <label htmlFor="edge-label">Connection name (optional)</label>
@@ -43,7 +43,15 @@ export function EdgeQuickCard({ edge, sourceName, targetStar, onSave, onClose, o
           <button type="button" onClick={onClose}>Dismiss</button>
           <button type="button" onClick={onRemove}>Delete link</button>
         </div>
-      </form>
+      </form> : (
+        <div>
+          <dl className="grid gap-2">
+            <div><dt>Connection name</dt><dd>{edge.label || "Unnamed connection"}</dd></div>
+            <div><dt>Tags</dt><dd>{edge.tags?.length ? edge.tags.join(", ") : "No tags"}</dd></div>
+          </dl>
+          <button className="mt-3" type="button" onClick={onClose}>Dismiss</button>
+        </div>
+      )}
     </section>
     </NodeToolbar>
   );

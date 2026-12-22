@@ -1,25 +1,29 @@
-import { useCallback, useMemo, useReducer, useState } from "react";
-import { canConnect, getConstellations, graphReducer } from "./graph/graph.js";
-import { createSeedGraph } from "./graph/fixtures.js";
+import { useCallback, useMemo, useState } from "react";
+import { canConnect, getConstellations } from "./graph/graph.js";
 
-export function usePrototypeGraph() {
-  const [graph, dispatch] = useReducer(graphReducer, undefined, createSeedGraph);
+export function usePrototypeGraph(graph, dispatchGraph, canEdit) {
   const [selectedStar, setSelectedStar] = useState(null);
   const [selectedEdge, setSelectedEdge] = useState(null);
   const [connectingFrom, setConnectingFrom] = useState(null);
   const [cardEdge, setCardEdge] = useState(null);
-  const [message, setMessage] = useState("Select a star, then choose Connect.");
+  const initialMessage = canEdit ? "Select a star, then choose Connect." : "Select a star or link to inspect it.";
+  const [message, setMessage] = useState(initialMessage);
+
+  const dispatch = useCallback((action) => {
+    if (canEdit) dispatchGraph(action);
+  }, [canEdit, dispatchGraph]);
 
   const startConnection = useCallback((id) => {
+    if (!canEdit) return;
     setConnectingFrom(id);
     setSelectedStar(id);
     setSelectedEdge(null);
     setCardEdge(null);
     setMessage("Choose another star. Escape cancels.");
-  }, []);
+  }, [canEdit]);
 
   const chooseTarget = useCallback((target) => {
-    if (!connectingFrom) return;
+    if (!canEdit || !connectingFrom) return;
     const decision = canConnect(graph, connectingFrom, target);
     if (!decision.allowed) { setMessage(decision.reason); return; }
     const id = crypto.randomUUID();
@@ -29,41 +33,42 @@ export function usePrototypeGraph() {
     setSelectedEdge(id);
     setCardEdge(id);
     setMessage("Connection created. A name and tags are optional.");
-  }, [connectingFrom, graph]);
+  }, [canEdit, connectingFrom, graph, dispatch]);
 
   const removeConnection = useCallback((id) => {
+    if (!canEdit) return;
     dispatch({ type: "remove-connection", id });
     setSelectedEdge((current) => current === id ? null : current);
     setCardEdge((current) => current === id ? null : current);
     setMessage("Connection removed.");
-  }, []);
+  }, [canEdit, dispatch]);
 
   const selectStar = useCallback((id) => {
-    if (connectingFrom) { chooseTarget(id); return; }
+    if (canEdit && connectingFrom) { chooseTarget(id); return; }
     setSelectedStar(id);
     setSelectedEdge(null);
     setCardEdge(null);
-    setMessage("Choose Connect to link this star to another.");
-  }, [connectingFrom, chooseTarget]);
+    setMessage(canEdit ? "Choose Connect to link this star to another." : "Star selected.");
+  }, [canEdit, connectingFrom, chooseTarget]);
 
   const selectEdge = useCallback((id) => {
     setConnectingFrom(null);
     setSelectedStar(null);
     setSelectedEdge(id);
     setCardEdge(id);
-    setMessage("Edit the connection name and tags, or delete it.");
-  }, []);
+    setMessage(canEdit ? "Edit the connection name and tags, or delete it." : "Viewing connection details.");
+  }, [canEdit]);
 
   const clearSelection = useCallback(() => {
     setConnectingFrom(null);
     setSelectedStar(null);
     setSelectedEdge(null);
     setCardEdge(null);
-    setMessage("Select a star, then choose Connect.");
-  }, []);
+    setMessage(initialMessage);
+  }, [initialMessage]);
 
-  const actions = useMemo(() => ({ startConnection, chooseTarget, removeConnection, selectStar }),
-    [startConnection, chooseTarget, removeConnection, selectStar]);
+  const actions = useMemo(() => ({ canEdit, startConnection, chooseTarget, removeConnection, selectStar }),
+    [canEdit, startConnection, chooseTarget, removeConnection, selectStar]);
 
   return {
     graph, dispatch, selectedStar, selectedEdge, connectingFrom, cardEdge, message,
