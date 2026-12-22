@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const result = await Bun.build({
   entrypoints: [fileURLToPath(new URL("../index.html", import.meta.url))],
-  outdir: "./dist",
+  outdir: fileURLToPath(new URL("../dist/", import.meta.url)),
   target: "browser",
   minify: true,
   plugins: [tailwind],
@@ -14,4 +14,4 @@ if (!result.success) {
   process.exit(1);
 }
 
-console.log("Static prototype written to dist/.");
+console.log("Static frontend written to Zenith/frontend/dist/.");

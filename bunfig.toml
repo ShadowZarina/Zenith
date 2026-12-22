@@ -1,0 +1,3 @@
+[run]
+# Bun aliases node to the invoking Bun executable for package scripts.
+bun = true
