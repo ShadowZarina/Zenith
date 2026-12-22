@@ -1,6 +1,6 @@
 # CODE STRUCTURE
 
-Historical layout below, updated to JavaScript/JSX file extensions. The implemented canvas structure is documented in [canvas-prototype/README.md](canvas-prototype/README.md).
+Historical layout below, updated to JavaScript/JSX file extensions. The current application lives in `Zenith/frontend/` and `Zenith/backend/` at the repository root. See [the repository layout handoff](repository-layout-handoff.md) for the current workspace structure and [canvas-prototype/README.md](canvas-prototype/README.md) for the implemented canvas structure.
 
 zenith/<br>
 ├── src/<br>

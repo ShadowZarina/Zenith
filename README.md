@@ -53,7 +53,29 @@ Visual assets, palettes, typography, final node states, and motion are intention
 - [Architecture](docs/prd/architecture.md)
 - [Technical Features](docs/prd/technical-features.md)
 - [Design Guide](docs/prd/design.md)
-- [Canvas Connection Prototype Plan](docs/canvas-prototype/connection-spike-plan.md)
+- [Canvas Connection Prototype Plan](docs/canvas-prototype/canvas-prototype-plan.md)
+- [Backend and Persistence Plan](docs/backend-persistence/backend-persistence-plan.md)
+- [Implementation Roadmap](docs/roadmap/roadmap.md)
+- [Frontend Shell Plan](docs/frontend/frontend-shell-plan.md)
+- [Frontend Integration Plan](docs/frontend/frontend-integration-plan.md)
+
+## Repository layout
+
+```text
+Zenith/
+├── frontend/   React shell, canvas and frontend build/dev scripts
+└── backend/    Bun API, MongoDB foundation and isolated test sources
+scripts/        Root workspace command dispatcher
+docs/           Product, phase and deployment documentation
+package.json    Private Bun workspace and root commands
+bun.lock        Workspace lockfile
+```
+
+Use the intended Bun executable (baseline 1.4.5). After the workspace lockfile has been regenerated and reviewed, install from the root with `bun install --frozen-lockfile`. Root commands are `bun run dev`, `bun run build`, `bun run test`, `bun run test:frontend`, `bun run test:backend`, `bun run backend:start` and `bun run backend:indexes`. The integration command `bun run test:backend:integration` requires an explicitly configured isolated database and separate approval.
+
+The development server serves the frontend at `http://127.0.0.1:3000`. The static output is `Zenith/frontend/dist/`. The API uses explicit process environment configuration. See [MongoDB setup](docs/DCISM-MONGODB-SETUP.md) and the [layout handoff](docs/repository-layout-handoff.md) for the pending lockfile and verification work.
+
+This project requires human review before verification. Agent-run verification requires **“Human review approved; run verification.”** Browser/E2E, database integration and remote operations require separate authorization.
 
 
 # TEMPLATE FROM EQUITRACK

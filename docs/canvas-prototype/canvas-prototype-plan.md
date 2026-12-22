@@ -1,5 +1,7 @@
 # Canvas Prototype Plan
 
+> This historical plan uses source paths relative to `Zenith/frontend/`. Current workspace commands and output paths are documented in the [layout handoff](../repository-layout-handoff.md).
+
 > **Implementation status:** JavaScript/JSX code updated for measured node geometry, dark mode, and a star-anchored connection card with tags; awaiting human review. Runtime verification of these changes remains pending. See [handoff notes](README.md).
 
 ## Goal

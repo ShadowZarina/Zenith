@@ -1,6 +1,6 @@
 # Canvas prototype
 
-The implementation uses JavaScript/JSX and is ready for human code review. The current changes preserve measured node geometry, add neutral dark mode, and anchor a connection name/tag card beside the target star. The agent has not executed the revised app, tests, build, or browser checks.
+The implementation uses JavaScript/JSX. This prototype handoff describes the original implementation. Later local verification is recorded in the [B1 handoff](../phases/b1-backend-foundation/handoff.md). Source paths below are relative to `Zenith/frontend/`.
 
 See [the canvas prototype plan](canvas-prototype-plan.md) for the agreed scope and current checklists. Update its implementation checkboxes with every implementation change; keep review and verification checkboxes separate. This folder holds the prototype's plans and handoff notes; implementation lives in `src/features/canvas-prototype/`.
 
@@ -39,16 +39,16 @@ Keep the terminal running and open **http://127.0.0.1:3000**. `bun start` starts
 
 Do not double-click `index.html` or serve the source with a generic static-file server. JSX and package imports need Bun's bundler. A persistent loading message at the local address means the frontend did not mount; check the development terminal and browser console for an error before assuming its cause.
 
-Dependencies and `bun.lock` are now present locally. The agent has not run installation. Retain the lockfile with the implementation.
+The root workspace owns `bun.lock`. Regenerate and review it after the layout change before using frozen installs. The frontend entry page is `Zenith/frontend/index.html`.
 
 Optional checks after code review:
 
 ```powershell
-bun test
+bun run test:frontend
 bun run build
 ```
 
-Open `http://127.0.0.1:3000`. The Bun development server serves and bundles local frontend assets; it does not provide a product backend. `bun run build` writes a static bundle to `dist/`. Vite is not part of this scaffold.
+Open `http://127.0.0.1:3000`. The Bun development server serves and bundles local frontend assets. `bun run build` writes a static bundle to `Zenith/frontend/dist/`. The separate API currently provides health readiness only. Vite is not part of this scaffold.
 
 For agent-run verification, explicitly say **“Human review approved; run verification.”** Browser automation/E2E requires separate approval.
 
