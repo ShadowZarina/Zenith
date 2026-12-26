@@ -1,6 +1,6 @@
 # B2 / P2 — Universe creation and private access slices
 
-> **Status:** Ready to start B2.1.1 using the verified [B1 contracts](../b1-backend-foundation/contracts.md#4-accountless-access-b2). B2 covers backend implementation. P5 owns frontend create/join integration.
+> **Status:** B2.1.1 is written and awaiting human review and local verification. The [B1 contracts](../b1-backend-foundation/contracts.md#4-accountless-access-b2) govern backend access. P5 owns frontend create/join integration.
 
 > Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory.
 
@@ -35,7 +35,7 @@ Credential protection, throttling and session implementation can begin as separa
 
 **Behavior:** A room can be assigned independent owner/viewer access keys and a separate recovery credential, without storing plaintext secrets.
 
-**Proposed ownership:** `backend/access/credentials.js`, `backend/access/credentials.test.js`.
+**Implementation:** [Credential helpers](../../../Zenith/backend/access/credentials.js), [unit tests](../../../Zenith/backend/access/credentials.test.js) and the [backend suite entry](../../../scripts/workspace.js).
 
 **Scope:** Generate cryptographically secure secrets, normalize the agreed room code, implement verifiers with appropriate constant-time comparisons or established password hashing, separate roles and recovery purpose, and define credential version metadata. Use the platform crypto/password APIs after compatibility review.
 
@@ -45,7 +45,23 @@ Credential protection, throttling and session implementation can begin as separa
 - [ ] The recovery password or one-time code is independently verified and cannot be used as an ordinary session key.
 - [ ] Only credential verifiers and versions are prepared for storage; plaintext secrets are returned solely where issuance requires it.
 
-**Verification after approval:** Targeted credential tests cover correct, invalid, swapped-role and recovery credentials. No real keys in fixtures or logs.
+### B2.1.1 handoff for review
+
+- B2.1.2 calls `await issueCredentials(recovery)` with `{ kind: "code" }` or `{ kind: "password", password }`. Invalid or mixed configurations raise `INVALID_REQUEST` for `recovery`. The result contains `record` and `issuance`. Use `record.roomCode` and `record.credentials` in the universe document. Return `issuance` as the response's `credentials` only after the insert succeeds. Password mode returns `recovery: { kind: "password" }`.
+- `generateRoomCode()` normalizes six random bytes to 12 uppercase hex characters. B2.1.2 can regenerate just the room code on a confirmed collision and retain the existing credential material for that attempt.
+- B2.2.2 normalizes the submitted room code with `normalizeRoomCode` and loads the active universe. Call `verifyAccessKey(universe.credentials, role, key)` with the requested role. On success, use `universe.credentials[role].version` from that same snapshot. Repeat the check on a fresh snapshot after a fence miss.
+- B3 calls `await verifyRecoveryCredential(universe.credentials, recovery)` with `{ kind: "code", code }` or `{ kind: "password", password }`. Both verifiers return booleans and require a positive safe-integer version. B3 consumes a code by atomically replacing the recovery credential with the owner key and session. Verification alone leaves the code usable.
+
+Each role key and generated recovery code uses a separate 32-byte draw encoded as 43 unpadded base64url characters. Each stored version starts at 1. The verifier is the lowercase SHA-256 hex digest of the UTF-8 string `<purpose>:<secret>`, where the purpose is `owner`, `viewer` or `recovery`. This binds the digest to its intended use even if stored fields are swapped. The implementation checks the digest format before comparing two 32-byte buffers with `timingSafeEqual`. [Bun random bytes](https://bun.com/reference/node/crypto/randomBytes) · [Bun SHA-256](https://bun.com/reference/node/crypto/createHash) · [Bun secure comparison](https://bun.com/reference/node/crypto/timingSafeEqual) · [Buffer encodings](https://nodejs.org/api/buffer.html#buffers-and-character-encodings)
+
+Recovery passwords use 12–128 well-formed UTF-16 code units, preserving spaces and case. Rejecting unpaired surrogates avoids silently replacing them during encoding. Async `Bun.password.hash` generates a fresh salt and stores an Argon2id PHC string. The selected OWASP baseline uses 19,456 KiB, two passes and one lane. Bun exposes memory and time costs and documents one lane in its PHC output. The helper checks that profile on issuance and before `Bun.password.verify` to bound work. A future cost change must continue accepting previously issued profiles. B2.4.1 owns attempt limits before hashing. [Bun 1.4.5 API](https://github.com/oven-sh/bun/blob/bun-v1.4.5/packages/bun-types/bun.d.ts#L3659-L3755) · [Bun password hashing](https://bun.com/docs/runtime/hashing#bun-password) · [OWASP Argon2id guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#argon2id)
+
+**Verification pending.** The API review used documentation. Local Bun 1.4.5 still needs to confirm the PHC profile, password round trips, encoding, role isolation and storage safety. Keep the acceptance boxes open until verification. After **“Human review approved; run verification.”**, use the repository root.
+
+```powershell
+bun --no-env-file test Zenith/backend/access/credentials.test.js
+bun --no-env-file scripts/workspace.js test:backend
+```
 
 ## B2.4.1 — Protect public access and recovery endpoints
 

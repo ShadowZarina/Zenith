@@ -11,6 +11,7 @@ const backend = fileURLToPath(new URL("../Zenith/backend/", import.meta.url));
 const frontendTest = { cwd: frontend, args: ["--no-env-file", "test", "src/app", "src/features/canvas-prototype", "scripts/api-proxy.test.js"] };
 const backendTest = { cwd: backend, args: [
   "--no-env-file", "test", "config.test.js", "http.test.js", "contracts", "graph",
+  "access/credentials.test.js",
   "db/client.test.js", "db/indexes.test.js", "db/universes.test.js", "testing/fixture-safety.test.js",
 ] };
 const commands = {
