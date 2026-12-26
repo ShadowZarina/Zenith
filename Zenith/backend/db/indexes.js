@@ -7,21 +7,13 @@ export async function initializeIndexes(database) {
   await universes.createIndex({ roomCode: 1 }, { name: "unique_room_code", unique: true });
   await universes.createIndex({ creationAttemptId: 1 }, { name: "unique_creation_attempt", unique: true });
   await universes.createIndex({ state: 1 }, { name: "universe_state" });
-
-  await database.collection(collections.galaxies).createIndex({ universeId: 1 }, { name: "galaxy_universe" });
-
-  const systems = database.collection(collections.systems);
-  await systems.createIndex({ universeId: 1, galaxyId: 1 }, { name: "system_hierarchy" });
-  await systems.createIndex({ universeId: 1, galaxyId: 1, isDefault: 1 }, {
-    name: "unique_default_system",
+  await universes.createIndex({ "sessions.tokenVerifier": 1 }, {
+    name: "unique_universe_session_token",
     unique: true,
-    partialFilterExpression: { isDefault: true },
+    partialFilterExpression: { "sessions.tokenVerifier": { $exists: true } },
   });
-
-  const sessions = database.collection(collections.sessions);
-  await sessions.createIndex({ tokenVerifier: 1 }, { name: "unique_session_token", unique: true });
-  await sessions.createIndex({ universeId: 1, role: 1 }, { name: "session_universe_role" });
-  await sessions.createIndex({ expiresAt: 1 }, { name: "session_expiry", expireAfterSeconds: 0 });
+  // Expiry is enforced and pruned within the aggregate. A TTL index on embedded
+  // expiry dates would delete the entire durable universe document.
 }
 
 if (import.meta.main) {

@@ -2,11 +2,51 @@
 
 **Workspace:** `C:\Users\Peace\Documents\vscode\Personal Projects\Zenith`
 
-**Current status:** B1 / P1 local verification completed on December 23, 2026 (Philippine time) before the workspace restructuring. The historical report below records 30 backend unit tests, 19 frontend tests and the static build. The workspace refactor into `Zenith/frontend/` and `Zenith/backend/` and account-prefixed test-name correction are source-complete and await human review. The workspace lockfile and new verification remain pending. See the [layout handoff](../../repository-layout-handoff.md) for current commands. Real MongoDB integration, listener verification and browser acceptance remain pending.
+**Current status — December 26, 2026 (Philippine time).** B1 is ready for [B2.1.1 credential generation and verification](../b2-universe-access/slices.md#b211--generate-and-verify-universe-credentials). All 52 local backend tests and both isolated integration tests passed. The [version 2 contracts](contracts.md) define the storage and access rules for B2. Staging still runs the earlier health-only API.
 
-Historical references to `backend/` and `src/` below correspond to `Zenith/backend/` and `Zenith/frontend/src/` in the current checkout. The recorded verification commands describe the layout used at the time.
+## Standalone MongoDB redesign
 
-## Current state
+- `Zenith/backend/contracts/model.js` and `errors.js` define version 2, embedded session membership, expiry and pruning helpers, resource caps and 409 `UNIVERSE_LIMIT`. The public hierarchy and graph projections retain the P0 shape.
+- `Zenith/backend/db/universes.js` validates the aggregate and provides `insertUniverse`, `commitUniverseMutation` and `completeUniverseDeletion`. One conditional replacement increments the universe fence. A stale write returns `null`. The caller must reauthorize against a fresh snapshot before any retry. A durable deletion marker clears grants and invalidates all credentials before removal.
+- `Zenith/backend/db/client.js` uses the existing MongoDB connection without transaction sessions. `db/indexes.js` adds a partial unique multikey index for embedded token verifiers. Expiry is enforced during authorization and grants are pruned during issuance. Existing collections and indexes require an inventory before migration.
+- `Zenith/backend/testing/fixtures.js` owns one marked document per test. The unit sources in `contracts/contracts.test.js`, `db/client.test.js`, `db/indexes.test.js`, `db/universes.test.js` and `testing/fixture-safety.test.js` cover storage boundaries, access, bounds, fixture safety and deletion. `testing/mongodb.integration.test.js` exercises uniqueness and competing writes on the isolated database. `scripts/workspace.js` now selects each database unit file by name to keep integration out of ordinary test runs.
+
+The engineering limits for review are 12 MiB per universe, including 128 KiB reserved for metadata, 16 galaxies, 64 systems and 64 grants with at most 63 viewers. One full replacement per change trades write cost and contention for a single atomic boundary. B2–B4 still own authorization, credential issuance and recovery, graph revision validation, API routes and the deletion worker. Only `GET /api/health` is exposed by B1.
+
+### Post-move connectivity
+
+On December 24, 2026 (Philippine time), the staging checkout at `~/zenith-staging.dcism.org/zenith` served public HTTPS health, the SSH tunnel on port 4300 and the temporary frontend proxy on port 3000. Each returned HTTP 200 with `{"data":{"status":"ready"}}`. The frontend root returned 200. The temporary frontend was stopped. See the [staging quickstart](../../DCISM-STAGING-QUICKSTART.md). These checks covered the previous deployed version.
+
+### Standalone verification results
+
+| Check | Result |
+| --- | --- |
+| Bun 1.4.5 backend unit suite | Approved rerun passed all 52 tests, 224 assertions across 8 files. The corrected size test keeps the required General system and checks the combined graph budget. The first run had 50 passes and one fixture failure because the test renamed General. |
+| Independent size check | Twelve individually valid graphs of 500 stars each fit. Fourteen such graphs returned `UNIVERSE_LIMIT` on `hierarchy` at the 12,451,840-byte content budget. The corrected `db/universes.test.js` now uses this scenario. |
+| Isolated `s24103175_zenith_test_b1` integration | 2 passed, 28 assertions. Exactly one racing replacement committed. Logout invalidated the first grant while retaining the second. Stale replacements failed after logout, the deletion marker and final deletion. |
+| Index and cleanup inspection | Duplicate room codes and embedded token verifiers were rejected. The unique partial index on `sessions.tokenVerifier` exists. The universe collection has zero TTL indexes and zero remaining fixture documents. |
+
+### Verification commands
+
+For a future local run after **“Human review approved; run verification.”**, use the repository root.
+
+```powershell
+bun --no-env-file scripts/workspace.js test:backend
+```
+
+For a separately authorized integration rerun, follow the [test tunnel setup](../../DCISM-MONGODB-SETUP.md#2-connect-to-the-test-database-from-windows-completed) and use the dedicated test environment.
+
+```powershell
+bun --no-env-file --env-file=Zenith/backend/.env.b1-test scripts/workspace.js test:backend:integration
+```
+
+The local rerun needs only Bun and the installed dependencies. Before a staging release, inventory existing records and indexes, then obtain separate deployment approval. Browser checks require their own approval.
+
+## Historical B1 implementation and verification
+
+The original report below records the pre-redesign design and results. Historical `backend/` and `src/` references correspond to `Zenith/backend/` and `Zenith/frontend/src/` today. Use the current [contracts](contracts.md) and [workspace layout](../../repository-layout-handoff.md) for subsequent slices.
+
+### Original implementation context
 
 P0.1.1–P0.5.1 implementation and pure-state tests are present in the local working tree. The [P0 handoff](../p0-frontend-shell/handoff.md) records the actual frontend interfaces. Independent review, test execution, build and browser acceptance of P0 remain pending. The B1 backend foundation is now written. MongoDB connectivity and runtime behavior still require verification. The initial static sandbox retains its independent entry point.
 
@@ -155,4 +195,38 @@ The temporary build proves the original source and package dependencies can buil
 - Department MongoDB guide and admin panel screenshots supplied by the user document the server-side connection format, SSH host/port, MongoDB option in the database panel, same-name database/user convention and automatic account prefix. See [MongoDB setup runbook](../../DCISM-MONGODB-SETUP.md) and [staging reset runbook](../../DCISM-STAGING-RESET.md).
 - The exact staging name chosen uses the automatic account prefix plus `zenith_staging`, which satisfies the B1 deployment database-name guard. A DCISM test database will use the prefix plus `zenith_test_b1`. The existing `isTestDatabaseName()` currently rejects that prefixed test name. Correct that in the separate layout/configuration workstream with guard regression cases, while preserving independent test credentials, explicit test mode and strict separation from staging/production names.
 - No MongoDB environment variables were present in the current verification process. Credentials were not requested or accessed, and no database/SSH connection was attempted. The screenshots do not establish successful provisioning or connectivity. The user should create a separate empty test DB and confirm the server topology, version, index privileges and transaction support with the department. A standalone deployment blocks the planned cross-collection transactional write path.
-- Leave real MongoDB readiness, index/TTL and transaction integration, remote backend startup, HTTP/WS proxy checks and browser acceptance pending their respective explicit approvals. No commits, pushes or deployment were performed.
+- At that earlier checkpoint, real MongoDB readiness, index/TTL and transaction integration, remote backend startup, HTTP/WS proxy checks and browser acceptance were pending. No commits, pushes or deployment were performed.
+
+## DCISM MongoDB integration report — December 23, 2026
+
+The user created a dedicated account-prefixed `zenith_test_b1` database, opened a loopback SSH forwarding tunnel (`127.0.0.1:27018` → server MongoDB port `27017`), and explicitly approved the listed integration checks. An interactive SCP transfer provided the local ignored test-only environment file. The file's URI contained unescaped password characters, so the driver initially parsed an unexpected hostname and failed server selection. The URI was normalized in memory and authenticated successfully, then the corrected encoded URI was saved only in the local ignored configuration. No credentials are recorded here.
+
+| Check | Observed result |
+| --- | --- |
+| Runtime and driver | Bun 1.4.5, official MongoDB driver 6.22.0. |
+| SSH tunnel and authentication | Passed; explicitly validated test DB name, user and loopback endpoint. |
+| Server metadata | MongoDB 8.0.38, `hello` identifies standalone; logical sessions available. |
+| B1 integration suite | One passed, one failed, 11 assertions in two cases. The ping, additive index bootstrap, unique room-code check, fixture isolation, CRUD and cleanup passed. |
+| Cross-collection transaction | **Failed:** MongoDB error 20 (`IllegalOperation`), “Transaction numbers are only allowed on a replica set member or mongos.” This confirms the planned cross-document transaction gate cannot run on the present DCISM service. |
+| Cleanup observation | Passed; 0 marked fixture records in `universes`, `galaxies`, `starSystems`, and `sessions`. Index counts including each native `_id` index were 4, 2, 3, and 4 respectively (nine explicit indexes). |
+| B1 API health | Passed; temporary local loopback listener returned HTTP 200 with `data.status: "ready"`, then was stopped. |
+
+The MongoDB integration suite and listener check ran using a temporary copy of the current backend source under the previously installed, frozen B1 dependency workspace, because the new repository workspace install and lockfile regeneration await separate approval. This verifies the current backend-to-MongoDB path and target capability, including the account-prefixed test guard. Full root command verification remains pending. No staging or production database was accessed, no server deployment was performed, and no persistent API listener was left running. Physical TTL deletion timing and browser tests remain pending.
+
+The B1 health-only API is usable on a standalone database, so a separately approved staging readiness/tunnel demonstration can proceed after workspace review. The product mutations described in the B1 contracts require either a transaction-capable deployment or a reviewed redesign for standalone MongoDB. Separate database names in the DCISM panel cannot change the server topology. Do not implement B2–B4 writes against the current transaction assumption without resolving this decision.
+
+## Staging API and local frontend tunnel — December 23, 2026
+
+The operator moved the staging checkout to the private `$HOME/zenith-staging-release` directory, installed Bun 1.4.5, prepared the private staging environment, pulled the regenerated workspace lockfile, installed frozen dependencies, and reported that staging indexes initialized and the B1 API started on loopback port 4300. The operator restarted the foreground API after it had stopped during the initial tunnel check. Verified from Windows with HTTP requests (no browser):
+
+| Check | Result |
+| --- | --- |
+| Direct staging API through SSH at `127.0.0.1:4300/api/health` | HTTP 200, `{"data":{"status":"ready"}}` |
+| Local development frontend at `127.0.0.1:3000/` | HTTP 200 |
+| Local same-origin `/api/health` through the frontend proxy | HTTP 200, identical ready response |
+| Unavailable-upstream behavior | Verified previously, HTTP 502 `API_UNAVAILABLE` |
+| Frontend proxy and regression tests / build | 22 passed (200 assertions, including three proxy tests); static build passed |
+
+The proxy tests, build and local HTTP smoke check used the committed frontend with the approved proxy source changes in a temporary workspace to exclude unrelated in-progress edits. The temporary dev server was stopped after verification. The operator's staging API and SSH tunnel remained open. See the [runbook](../../DCISM-MONGODB-SETUP.md#5-connect-the-local-frontend-to-the-staging-api) for commands. This establishes staged B1 connectivity and the local HTTP integration path. Hosted HTTPS proxy and persistent process supervision, product routes, live WebSocket upgrades, browser acceptance, and the standalone transaction design decision remain separate milestones.
+
+**Follow-up:** The DCISM Custom App panel assigned staging port 20366. The operator switched the API to that port and launched the direct Bun server with `nohup` in the private staging checkout. Server-local and public HTTPS health returned HTTP 200. After the operator closed the originating SSH terminal, another public HTTPS health request returned 200, confirming the background process survived logout. The local API tunnel still uses port 4300 and now forwards to remote port 20366; it needs an active authenticated SSH connection. There is no crash/reboot restart supervision verified yet. The hosted API currently serves health only; public frontend serving and later product routes remain pending.

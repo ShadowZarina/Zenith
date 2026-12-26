@@ -30,11 +30,6 @@ export function createDatabaseConnection(config, Client = MongoClient) {
     return database;
   }
 
-  function startSession() {
-    if (closing) throw new ApiError("DATABASE_UNAVAILABLE");
-    return client.startSession();
-  }
-
   async function isReady() {
     if (closing) return false;
     if (!pendingPing) {
@@ -61,5 +56,5 @@ export function createDatabaseConnection(config, Client = MongoClient) {
     return closing;
   }
 
-  return { getDatabase, startSession, isReady, close };
+  return { getDatabase, isReady, close };
 }

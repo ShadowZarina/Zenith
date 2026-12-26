@@ -7,6 +7,7 @@ export const errors = Object.freeze({
   METHOD_NOT_ALLOWED: { status: 405, message: "This HTTP method is not supported." },
   REVISION_CONFLICT: { status: 409, message: "The graph has changed. Reload its latest revision." },
   CONFLICT: { status: 409, message: "The operation conflicts with the current state." },
+  UNIVERSE_LIMIT: { status: 409, message: "This universe has reached a storage or record limit." },
   PAYLOAD_TOO_LARGE: { status: 413, message: "The request exceeds the size limit." },
   UNSUPPORTED_MEDIA_TYPE: { status: 415, message: "A JSON request body is required." },
   RATE_LIMITED: { status: 429, message: "Too many requests. Try again later." },

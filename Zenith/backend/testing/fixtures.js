@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isTestDatabaseName, readTestDatabaseConfig } from "../config.js";
 import { createDatabaseConnection } from "../db/client.js";
-import { collections, SESSION_TTL_MS, universeStates } from "../contracts/model.js";
+import { collections, SESSION_TTL_MS, UNIVERSE_SCHEMA_VERSION, universeStates } from "../contracts/model.js";
 import { initializeIndexes } from "../db/indexes.js";
+import { insertUniverse } from "../db/universes.js";
 
 export function readIntegrationConfig(env = process.env) {
   if (env.ZENITH_RUN_DB_TESTS !== "1") {
@@ -18,6 +19,7 @@ export function createFixtureRecords(now = new Date()) {
   const systemId = `${fixtureRunId}-system`;
   const universe = {
     _id: universeId, fixtureRunId, roomCode: randomBytes(6).toString("hex").toUpperCase(),
+    schemaVersion: UNIVERSE_SCHEMA_VERSION,
     creationAttemptId: randomUUID(),
     name: "Fixture universe", state: universeStates.active, writeFence: 0,
     credentials: {
@@ -38,6 +40,9 @@ export function createFixtureRecords(now = new Date()) {
     tokenVerifier: randomBytes(32).toString("hex"),
     createdAt: now, expiresAt: new Date(now.getTime() + SESSION_TTL_MS), revokedAt: null,
   };
+  universe.galaxies = [galaxy];
+  universe.systems = [system];
+  universe.sessions = [session];
   return { fixtureRunId, universe, galaxy, system, session };
 }
 
@@ -54,22 +59,15 @@ export async function withTestFixtures(run, env = process.env) {
     const fixture = createFixtureRecords();
     let ownsUniverse = false;
     try {
-      await database.collection(collections.universes).insertOne(fixture.universe);
+      await insertUniverse(database, fixture.universe);
       ownsUniverse = true;
-      await database.collection(collections.galaxies).insertOne(fixture.galaxy);
-      await database.collection(collections.systems).insertOne(fixture.system);
-      await database.collection(collections.sessions).insertOne(fixture.session);
       return await run({ database, fixture, connection });
     } finally {
       const identity = { _id: fixture.universe._id, fixtureRunId: fixture.fixtureRunId };
       // The insert acknowledgement can be lost after a successful write.
       if (!ownsUniverse) ownsUniverse = Boolean(await database.collection(collections.universes).findOne(identity));
       if (ownsUniverse) {
-        // Include additional descendants created by a test under this unique universe.
-        const scope = { universeId: fixture.universe._id };
-        for (const name of [collections.sessions, collections.systems, collections.galaxies]) {
-          await database.collection(name).deleteMany(scope);
-        }
+        // A single fixture document contains all of its descendants.
         await database.collection(collections.universes).deleteOne(identity);
       }
     }

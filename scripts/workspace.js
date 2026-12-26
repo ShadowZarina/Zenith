@@ -10,7 +10,8 @@ const frontend = fileURLToPath(new URL("../Zenith/frontend/", import.meta.url));
 const backend = fileURLToPath(new URL("../Zenith/backend/", import.meta.url));
 const frontendTest = { cwd: frontend, args: ["--no-env-file", "test", "src/app", "src/features/canvas-prototype", "scripts/api-proxy.test.js"] };
 const backendTest = { cwd: backend, args: [
-  "--no-env-file", "test", "config.test.js", "http.test.js", "contracts", "db", "graph", "testing/fixture-safety.test.js",
+  "--no-env-file", "test", "config.test.js", "http.test.js", "contracts", "graph",
+  "db/client.test.js", "db/indexes.test.js", "db/universes.test.js", "testing/fixture-safety.test.js",
 ] };
 const commands = {
   dev: [{ cwd: frontend, args: ["--no-env-file", "--hot", "scripts/dev.js"] }],

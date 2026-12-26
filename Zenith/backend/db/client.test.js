@@ -24,12 +24,10 @@ test("one client uses the named database, shares pending checks and can recover"
       expect(options.writeConcern).toEqual({ w: "majority" });
     }
     db(name) { expect(name).toBe(config.name); return database; }
-    startSession() { return "database-session"; }
     async close() { closes++; }
   }
   const connection = createDatabaseConnection(config, FakeClient);
   expect(connection.getDatabase()).toBe(database);
-  expect(connection.startSession()).toBe("database-session");
   expect(await Promise.all([connection.isReady(), connection.isReady()])).toEqual([false, false]);
   expect(pings).toBe(1);
   available = true;

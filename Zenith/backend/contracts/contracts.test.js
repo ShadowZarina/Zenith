@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isDomainId, isRevision, isSessionCurrent, normalizeRoomCode, permissionsForRole, projectGalaxy, projectSystemSnapshot, projectUniverse, systemUpdatedEvent } from "./model.js";
+import { currentSessionGrants, findCurrentSession, isDomainId, isRevision, isSessionCurrent, normalizeRoomCode, permissionsForRole, projectGalaxy, projectSystemSnapshot, projectUniverse, systemUpdatedEvent, UNIVERSE_SCHEMA_VERSION } from "./model.js";
 
 test("serialized IDs accept P0 and UUID shapes, room codes normalize and revisions are integral", () => {
   expect(isDomainId("school-general-star-1")).toBe(true);
@@ -13,8 +13,8 @@ test("serialized IDs accept P0 and UUID shapes, room codes normalize and revisio
 
 test("permissions and current sessions fail closed for lifecycle, role, version and expiry", () => {
   const now = new Date("2026-01-01T00:00:00Z");
-  const universe = { _id: "universe", state: "active", credentials: { owner: { verifier: "sentinel", version: 2 }, viewer: { verifier: null, version: 2 } } };
-  const session = { universeId: "universe", role: "owner", credentialVersion: 2, revokedAt: null, expiresAt: new Date(now.getTime() + 1) };
+  const session = { _id: "session", tokenVerifier: "a".repeat(64), universeId: "universe", role: "owner", credentialVersion: 2, revokedAt: null, expiresAt: new Date(now.getTime() + 1) };
+  const universe = { _id: "universe", schemaVersion: UNIVERSE_SCHEMA_VERSION, state: "active", credentials: { owner: { verifier: "sentinel", version: 2 }, viewer: { verifier: null, version: 2 } }, sessions: [session] };
   expect(permissionsForRole("owner")).toEqual({ canEdit: true, canManageAccess: true });
   for (const role of ["viewer", "editor", "sandbox", undefined]) expect(permissionsForRole(role)).toEqual({ canEdit: false, canManageAccess: false });
   expect(isSessionCurrent(session, universe, now)).toBe(true);
@@ -22,6 +22,11 @@ test("permissions and current sessions fail closed for lifecycle, role, version 
     expect(isSessionCurrent({ ...session, ...change }, universe, now)).toBe(false);
   }
   expect(isSessionCurrent(session, { ...universe, state: "deleting" }, now)).toBe(false);
+  expect(isSessionCurrent(session, { ...universe, sessions: [] }, now)).toBe(false);
+  expect(findCurrentSession(universe, session.tokenVerifier, now)).toBe(session);
+  expect(findCurrentSession(universe, "b".repeat(64), now)).toBeNull();
+  expect(currentSessionGrants(universe, now)).toEqual([session]);
+  expect(currentSessionGrants(universe, new Date(now.getTime() + 1))).toEqual([]);
 });
 
 test("public projections preserve hierarchy and graph shape while excluding private fields", () => {

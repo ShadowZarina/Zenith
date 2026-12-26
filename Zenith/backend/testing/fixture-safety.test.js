@@ -29,6 +29,9 @@ test("each fixture owns a distinct namespace with matching parents and scoped se
     expect(record.fixtureRunId).toBe(first.fixtureRunId);
   }
   expect(first.system.galaxyId).toBe(first.galaxy._id);
+  expect(first.universe.galaxies).toEqual([first.galaxy]);
+  expect(first.universe.systems).toEqual([first.system]);
+  expect(first.universe.sessions).toEqual([first.session]);
   expect(isSessionCurrent(first.session, first.universe, now)).toBe(true);
   expect(isSessionCurrent(first.session, second.universe, now)).toBe(false);
 });

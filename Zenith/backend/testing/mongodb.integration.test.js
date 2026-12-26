@@ -1,48 +1,90 @@
 import { expect, test } from "bun:test";
-import { collections } from "../contracts/model.js";
+import { collections, isSessionCurrent, UNIVERSE_SCHEMA_VERSION } from "../contracts/model.js";
 import { initializeIndexes } from "../db/indexes.js";
-import { withTestFixtures } from "./fixtures.js";
+import { commitUniverseMutation, completeUniverseDeletion } from "../db/universes.js";
+import { createFixtureRecords, withTestFixtures } from "./fixtures.js";
 
 const disabled = process.env.ZENITH_RUN_DB_TESTS !== "1";
 
-test.skipIf(disabled)("isolated MongoDB ping, index setup and fixture cleanup (requires explicit test target)", async () => {
+test.skipIf(disabled)("isolated MongoDB aggregate, indexes, uniqueness and fixture cleanup", async () => {
   await withTestFixtures(async ({ database, connection, fixture }) => {
     expect(await connection.isReady()).toBe(true);
     await initializeIndexes(database);
-    const universeIndexes = await database.collection(collections.universes).listIndexes().toArray();
-    const sessionIndexes = await database.collection(collections.sessions).listIndexes().toArray();
-    expect(universeIndexes.find((index) => index.name === "unique_room_code")?.unique).toBe(true);
-    expect(sessionIndexes.find((index) => index.name === "session_expiry")?.expireAfterSeconds).toBe(0);
-    expect(await database.collection(collections.systems).findOne({ _id: fixture.system._id })).toMatchObject({ revision: 0, stars: [], connections: [] });
-    // Exercise a second namespace without allowing either cleanup to affect the other.
+    const universes = database.collection(collections.universes);
+    const indexes = await universes.listIndexes().toArray();
+    expect(indexes.find((index) => index.name === "unique_room_code")?.unique).toBe(true);
+    expect(indexes.find((index) => index.name === "unique_universe_session_token")?.unique).toBe(true);
+    expect(indexes.some((index) => index.expireAfterSeconds !== undefined)).toBe(false);
+    const stored = await universes.findOne({ _id: fixture.universe._id });
+    expect(stored.schemaVersion).toBe(UNIVERSE_SCHEMA_VERSION);
+    expect(stored.systems[0]).toMatchObject({ revision: 0, stars: [], connections: [] });
+    expect(stored.galaxies[0]._id).toBe(fixture.galaxy._id);
+    expect(isSessionCurrent(stored.sessions[0], stored)).toBe(true);
+
     const otherId = await withTestFixtures(async ({ database: otherDatabase, fixture: other }) => {
-      expect(await otherDatabase.collection(collections.universes).findOne({ _id: fixture.universe._id })).not.toBeNull();
-      await expect(otherDatabase.collection(collections.universes).updateOne({ _id: other.universe._id }, { $set: { roomCode: fixture.universe.roomCode } }))
-        .rejects.toMatchObject({ code: 11000 });
+      const otherUniverses = otherDatabase.collection(collections.universes);
+      expect(await otherUniverses.findOne({ _id: fixture.universe._id })).not.toBeNull();
+      // Deliberate duplicate writes are limited to this disposable fixture.
+      await expect(otherUniverses.updateOne({ _id: other.universe._id }, { $set: { roomCode: fixture.universe.roomCode } })).rejects.toMatchObject({ code: 11000 });
+      await expect(otherUniverses.updateOne({ _id: other.universe._id }, { $set: { "sessions.0.tokenVerifier": fixture.session.tokenVerifier } })).rejects.toMatchObject({ code: 11000 });
       return other.universe._id;
     });
-    expect(await database.collection(collections.universes).findOne({ _id: otherId })).toBeNull();
-    for (const name of [collections.galaxies, collections.systems, collections.sessions]) {
-      expect(await database.collection(name).countDocuments({ universeId: otherId })).toBe(0);
-    }
-    expect(await database.collection(collections.universes).findOne({ _id: fixture.universe._id })).not.toBeNull();
+    expect(await universes.findOne({ _id: otherId })).toBeNull();
+    expect(await universes.findOne({ _id: fixture.universe._id })).not.toBeNull();
   });
 }, 60_000);
 
-test.skipIf(disabled)("isolated MongoDB supports cross-collection transactions for lifecycle coordination", async () => {
-  await withTestFixtures(async ({ connection, database, fixture }) => {
-    const session = connection.startSession();
-    try {
-      await session.withTransaction(async () => {
-        const universe = await database.collection(collections.universes).updateOne({ _id: fixture.universe._id }, { $inc: { writeFence: 1 } }, { session });
-        const system = await database.collection(collections.systems).updateOne({ _id: fixture.system._id }, { $inc: { revision: 1 } }, { session });
-        expect(universe.matchedCount).toBe(1);
-        expect(system.matchedCount).toBe(1);
-      }, { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } });
-      expect(await database.collection(collections.universes).findOne({ _id: fixture.universe._id })).toMatchObject({ writeFence: 1 });
-      expect(await database.collection(collections.systems).findOne({ _id: fixture.system._id })).toMatchObject({ revision: 1 });
-    } finally {
-      await session.endSession();
+test.skipIf(disabled)("standalone atomic fence excludes racing saves and stale authorization", async () => {
+  await withTestFixtures(async ({ database, fixture }) => {
+    const universes = database.collection(collections.universes);
+    const original = await universes.findOne({ _id: fixture.universe._id });
+    const joined = structuredClone(original);
+    const otherOwner = {
+      ...original.sessions[0], _id: `${fixture.fixtureRunId}-second-owner`,
+      tokenVerifier: createFixtureRecords().session.tokenVerifier,
+    };
+    joined.sessions.push(otherOwner);
+    const initial = await commitUniverseMutation(database, original, joined);
+    const first = structuredClone(initial);
+    const second = structuredClone(initial);
+    first.systems[0].revision = 1;
+    second.systems[0].revision = 1;
+    const racing = await Promise.all([
+      commitUniverseMutation(database, initial, first),
+      commitUniverseMutation(database, initial, second),
+    ]);
+    expect(racing.filter(Boolean)).toHaveLength(1);
+    const current = await universes.findOne({ _id: initial._id });
+    expect(current.writeFence).toBe(2);
+    expect(current.systems[0].revision).toBe(1);
+
+    const logout = structuredClone(current);
+    logout.sessions = logout.sessions.filter((grant) => grant._id !== fixture.session._id);
+    const revoked = await commitUniverseMutation(database, current, logout);
+    expect(revoked.writeFence).toBe(3);
+    expect(isSessionCurrent(current.sessions[0], revoked)).toBe(false);
+    expect(isSessionCurrent(otherOwner, revoked)).toBe(true);
+    const stale = structuredClone(current);
+    stale.systems[0].revision = 2;
+    expect(await commitUniverseMutation(database, current, stale)).toBeNull();
+    expect((await universes.findOne({ _id: current._id })).systems[0].revision).toBe(1);
+
+    // Deletion of an active universe is unavailable until the authorized marker commits.
+    expect((await completeUniverseDeletion(database, revoked._id)).deletedCount).toBe(0);
+    const deleting = structuredClone(revoked);
+    deleting.state = "deleting";
+    deleting.deletionStartedAt = new Date();
+    deleting.sessions = [];
+    for (const credential of Object.values(deleting.credentials)) {
+      credential.verifier = null;
+      credential.version++;
     }
+    const marked = await commitUniverseMutation(database, revoked, deleting);
+    expect(marked.state).toBe("deleting");
+    expect(isSessionCurrent(otherOwner, marked)).toBe(false);
+    expect(await commitUniverseMutation(database, revoked, structuredClone(revoked))).toBeNull();
+    expect((await completeUniverseDeletion(database, marked._id)).deletedCount).toBe(1);
+    expect(await universes.findOne({ _id: marked._id })).toBeNull();
+    expect(await commitUniverseMutation(database, revoked, structuredClone(revoked))).toBeNull();
   });
 }, 60_000);

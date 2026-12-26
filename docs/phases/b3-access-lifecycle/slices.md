@@ -74,7 +74,7 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 **Acceptance criteria:**
 
 - [ ] Owners may rotate/revoke the designated credentials for their own universe; viewers and unrelated owners may not.
-- [ ] Revoked keys and stale-version sessions fail future authorization, even if stored session documents still exist.
+- [ ] Revoked keys and stale-version sessions fail future authorization even while their embedded grants remain stored.
 - [ ] Rotating viewer access leaves unrelated owner access intact; issued new keys appear only in the explicit rotation response.
 
 **Verification after approval:** Targeted sharing and authorization tests. Use separate owner/viewer sessions before and after rotation; confirm unrelated universe access is unaffected.
@@ -85,7 +85,7 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 
 **Proposed ownership:** `backend/universes/deletion-service.js`, `backend/universes/deletion-service.test.js`; integrator coordinates authorization and universe repository changes.
 
-**Scope:** Finalize the lifecycle state transition, expected revision/version checks, revocation behavior and idempotent cleanup contract. The design should permit authorized deletion only, stop new operations immediately and handle ongoing operations consistently. Establish the B4 interface for graph/hierarchy cleanup and write exclusion, including whether deployment supports multi-document transactions or an alternative recoverable strategy. Do not expose a successful full-delete response until the required cleanup implementation is integrated. No destructive database commands on real data as part of this assignment.
+**Scope:** Use the [B1 deletion contract](../b1-backend-foundation/contracts.md#6-write-coordination-deletion-and-graph-saves-b3b4). Authorize the owner on the current snapshot and mark the universe deleting with cleared grants and invalidated credentials in one fenced replacement. Acknowledge the marker with 202 once durable. Coordinate with B4 to resume cleanup through `completeUniverseDeletion` for that exact marked universe. Keep destructive tests confined to disposable isolated fixtures.
 
 **Acceptance criteria:**
 

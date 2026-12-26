@@ -1,8 +1,8 @@
 # B1 / P1 — Backend foundation slices
 
-> **Status:** Proposed implementation packets. Reconcile the shared frontend interface with the P0 handoff before dispatch. The DCISM MongoDB endpoint and runtime compatibility are still unconfirmed.
+> **Status:** The [B1 handoff](handoff.md) records 52 passing local tests and two passing standalone MongoDB integration tests. The [contracts](contracts.md) are ready for B2.
 
-> Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory. Run current B1 unit checks from the repository root with `bun run test:backend`. Use the separate integration command only for an approved isolated database.
+> Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory. Run current B1 unit checks from the repository root with `bun --no-env-file scripts/workspace.js test:backend`. Use the separate integration command only for an approved isolated database.
 
 Sources: [roadmap](../../roadmap/roadmap.md), [backend plan](../../backend-persistence/backend-persistence-plan.md), [PRD architecture](../../prd/architecture.md), [deployment guide](../../DCISM-DEPLOYMENT.md), and [P0 slices](../p0-frontend-shell/slices.md).
 
@@ -18,7 +18,7 @@ A separately runnable Bun backend exposes a small HTTP API, connects to an isola
 | Database driver | Official `mongodb` JavaScript driver. Confirm compatibility with the selected Bun runtime and database deployment before pinning versions. |
 | Service configuration | Server-only `MONGODB_URI`, database name, port, environment and authorized frontend origins. Separate staging, production and test configuration. |
 | HTTP contract | Same-origin `/api` routes, consistent JSON responses, scoped sessions and machine-readable errors. |
-| Data design | Separate universe, galaxy, star-system and session records, with a bounded graph and revision in each star-system document. |
+| Data design | One bounded universe document embeds galaxies, systems with graph revisions, and session grants. A conditional replacement guards every coordinated mutation. |
 | Testing | Bun tests for pure contracts and HTTP behavior, plus separately approved MongoDB integration checks in an isolated test database. |
 
 **Before implementation:** confirm actual P0 handoff, proposed backend location (`backend/`), selected driver/runtime compatibility and test database options. DCISM connectivity is a later hosting gate. Keep the API route shape, session and graph contracts fixed for downstream agents. Any package/lockfile changes have a single owner. Creating install artifacts or running checks follows the human-review workflow.
@@ -107,7 +107,7 @@ B1.2.1 and B1.3.1 can be developed independently after the HTTP/environment foun
 
 **Proposed ownership:** `backend/db/indexes.js`, `backend/db/indexes.test.js`, `backend/testing/fixtures.js`, `backend/testing/fixture-safety.test.js`; integrator owns test scripts/configuration.
 
-**Scope:** Implement unique room-code indexing, hierarchy and session lookups, session TTL cleanup and test fixture helpers. Provide explicit initialization rather than destructive automatic startup migration. Tests may create namespaced fixtures only in the approved isolated test database. TTL expiry is also checked in application logic because cleanup may lag. Do not expire universes.
+**Scope:** Provide explicit additive indexing for unique room codes, creation attempts and embedded token verifiers, plus a deletion-state lookup. Validate aggregate boundaries and enforce expiry in application logic. Keep embedded grants out of TTL indexes so that universe data stays durable. Use a single namespaced fixture per isolated test.
 
 **Acceptance criteria:**
 
@@ -116,7 +116,7 @@ B1.2.1 and B1.3.1 can be developed independently after the HTTP/environment foun
 - [ ] Test fixtures are distinguishable from real data and cleanup is narrowly scoped to those fixtures.
 - [ ] Missing test credentials clearly report integration checks unavailable, with no fallback to live data.
 
-**Verification after approval:** `bun --no-env-file test Zenith/backend/db Zenith/backend/testing/fixture-safety.test.js`; inspect the configured test database's actual indexes and expiry behavior only after database access is authorized.
+**Verification after approval:** Use `bun --no-env-file scripts/workspace.js test:backend`. Verify actual indexes, fixture cleanup and concurrent writes only with separate isolated integration approval.
 
 ## B1.4.2 — Integrate the foundation and hand off
 
@@ -130,12 +130,12 @@ B1.2.1 and B1.3.1 can be developed independently after the HTTP/environment foun
 - [ ] Independent review covers environment isolation, validation, server-side secrets and API/data compatibility.
 - [ ] After approval, unit tests and authorized integration checks pass, or precise unresolved environment blockers are recorded.
 
-**Verification after approval:** `bun run test:backend`, existing frontend regression tests and `bun run build` if shared frontend code changes. Confirm readiness and document which database checks were actually performed.
+**Verification after approval:** `bun --no-env-file scripts/workspace.js test:backend`, existing frontend regression tests and `bun run build` if shared frontend code changes. Confirm readiness and document which database checks were actually performed.
 
 ## References and execution boundary
 
 - [Bun HTTP server](https://bun.com/docs/runtime/http/server)
-- [MongoDB JavaScript driver](https://www.mongodb.com/docs/drivers/node/current/), [modeling](https://www.mongodb.com/docs/manual/data-modeling/) and [TTL indexes](https://www.mongodb.com/docs/manual/core/index-ttl/)
+- [MongoDB JavaScript driver](https://www.mongodb.com/docs/drivers/node/current/), [modeling](https://www.mongodb.com/docs/manual/data-modeling/) and [atomic writes](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/)
 - [MongoDB atomic writes](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/)
 
 The exact owned files and implementation dependencies are proposed. The orchestrator finalizes each assignment before dispatch. Write tests with implementation, then stop for human review. Tests, builds, dev servers, dependency setup and runtime verification require the user's explicit approval. Browser/E2E and remote access need their separate required authorization.

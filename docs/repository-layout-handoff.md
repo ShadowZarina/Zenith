@@ -79,6 +79,6 @@ bun run build
 
 ## DCISM release boundary
 
-Use independent private checkouts of `main` for staging and `production` for production. Each API has its own port, supervisor configuration, restricted database user and database. Publish only built frontend assets to the matching public document root. Follow [deployment](DCISM-DEPLOYMENT.md), [staging reset](DCISM-STAGING-RESET.md) and [MongoDB setup](DCISM-MONGODB-SETUP.md) after the corresponding release authorization.
+Use separate checkouts for staging and production, each with its own port, configuration and database. The staging Custom App uses `~/zenith-staging.dcism.org/zenith` on `main`. Follow [deployment](DCISM-DEPLOYMENT.md), [staging reset](DCISM-STAGING-RESET.md) and [MongoDB setup](DCISM-MONGODB-SETUP.md) after the corresponding authorization.
 
-MongoDB topology, transaction support, privileges, connectivity, hosting proxy behavior and browser acceptance remain unverified. A standalone MongoDB deployment cannot support the planned cross-document transactions. B2–B7 and master roadmap changes are outside this handoff.
+The [post-move staging checks](DCISM-STAGING-QUICKSTART.md) confirmed public HTTPS, the SSH API tunnel and local frontend proxy. The [B1 handoff](phases/b1-backend-foundation/handoff.md) records the original transaction failure and the successful single-document integration on DCISM MongoDB 8.0.38 standalone. The corrected local size test passed. Hosted frontend routing and browser acceptance remain pending.

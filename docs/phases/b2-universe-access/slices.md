@@ -1,6 +1,6 @@
 # B2 / P2 — Universe creation and private access slices
 
-> **Status:** Proposed implementation packets. Blocked from dispatch until B1's shared contracts are agreed. Backend implementation only. P5 owns real frontend create/join integration.
+> **Status:** Ready to start B2.1.1 using the verified [B1 contracts](../b1-backend-foundation/contracts.md#4-accountless-access-b2). B2 covers backend implementation. P5 owns frontend create/join integration.
 
 > Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory.
 
@@ -10,11 +10,11 @@ Sources: [backend plan](../../backend-persistence/backend-persistence-plan.md), 
 
 Create a durable universe, grant owner or viewer access through independent keys and room codes, exchange valid keys for revocable sessions, and read only the authorized universe. The first version supports private owner editing and view-only sharing.
 
-## Shared decisions to finalize with B1
+## Shared decisions from B1
 
 - A public room code locates a universe. The owner/viewer key is a separate, cryptographically generated credential. Recovery uses a user-chosen recovery password or a generated high-entropy one-time recovery code (recommended). Those recovery credentials are issued/configured at creation, while actual recovery is B3.
 - Persist credential verifiers and role-specific version counters in the universe access record. Never persist plaintext keys or passwords. Use a suitable password-hashing algorithm such as Argon2id for user-selected passwords and a secure digest/verifier for high-entropy random keys.
-- Use opaque expiring server-side sessions scoped to one universe and role, with protected same-origin cookies. Check credential versions, expiry and universe lifecycle before granting access. Agree cookie lifetime, CSRF strategy, localhost/HTTPS handling and rate limits before exposing the routes.
+- Use seven-day sessions scoped to one universe and role, with protected same-origin cookies. Check credential versions, expiry and universe lifecycle before granting access. Follow B1's origin, request-header and cookie rules. B2 finalizes rate limits and trusted proxy settings before exposing the routes.
 - A created room returns its new credentials once. The client must communicate safe custody. Session and credential endpoints must prohibit caching. No real accounts, Google Sign-In, editor access or Redis dependency.
 
 ## Slice map
@@ -69,12 +69,12 @@ Credential protection, throttling and session implementation can begin as separa
 
 **Proposed ownership:** `backend/access/session-repository.js`, `backend/access/session-service.js`, `backend/access/authorization.js`, corresponding tests.
 
-**Scope:** Generate opaque session tokens, store only verifiers, set expiry, check current universe lifecycle and role-specific credential version, and provide one authorization guard for downstream endpoints. Integrate protected cookie creation/clearing with the B1 response and B2 request-security contracts. Expose a stable revocation interface to B3/B6. Refresh/local use does not require sharing cookie databases across origins. Local and hosted staging may establish independent sessions against the same backend.
+**Scope:** Generate opaque session tokens, store only verifiers, set expiry, check current universe lifecycle and role-specific credential version, and provide one authorization guard for downstream endpoints. Use the [B1 universe boundary](../b1-backend-foundation/contracts.md#4-accountless-access-b2) for embedded grants. Prune stale grants before issuance, enforce the overall and viewer caps, and reauthorize after a fence miss. Integrate protected cookie creation/clearing with the B1 response and B2 request-security contracts. Expose a stable revocation interface to B3/B6. Refresh/local use does not require sharing cookie databases across origins. Local and hosted staging may establish independent sessions against the same backend.
 
 **Acceptance criteria:**
 
 - [ ] Owner and viewer sessions resolve only to their associated universe and role.
-- [ ] Invalid, expired, revoked or stale-version sessions are denied even if database TTL cleanup has not yet occurred.
+- [ ] Invalid, expired, revoked or stale-version grants are denied immediately, including before pruning.
 - [ ] Logout/revocation clears access, and private session contents are absent from ordinary API responses.
 - [ ] The same guard can later enforce owner-only writes and authorized WebSocket upgrades.
 
@@ -86,7 +86,7 @@ Credential protection, throttling and session implementation can begin as separa
 
 **Proposed ownership:** `backend/universes/repository.js`, `backend/universes/create.js`, `backend/universes/create.test.js`. Integrator owns route mounting.
 
-**Scope:** Implement `POST /api/universes`; validate input, generate and persist the new universe and credentials, ensure unique room codes with bounded retry, issue owner session and return only the required one-time secrets. Define what happens if creation/session issuance is interrupted or the network response is lost. Do not silently create extra universes through blind client retries. The initial record is durable and contains no seeded stars from unrelated fixtures.
+**Scope:** Implement `POST /api/universes`; validate input, generate and persist the new universe and credentials, ensure unique room codes with bounded retry, issue owner session and return only the required one-time secrets. Define what happens if creation/session issuance is interrupted or the network response is lost. Do not silently create extra universes through blind client retries. Use `insertUniverse` to commit the durable record and initial owner grant together with empty galaxy and system arrays.
 
 **Acceptance criteria:**
 

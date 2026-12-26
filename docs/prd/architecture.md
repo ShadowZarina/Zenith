@@ -53,7 +53,7 @@ The app still has clear responsibilities: each component does one job, and the c
 
 ## Storage and synchronization
 
-React keeps the active graph in memory for responsive interaction. The Bun API is responsible for access control, validating graph changes and persisting them in MongoDB. MongoDB is the durable source of truth. Start with a bounded star-system document containing its stars, connections and revision, because the canvas loads and edits them together. Review the document size and access patterns before expanding the model.
+React keeps the active graph in memory for responsive interaction. The Bun API is responsible for access control, validating graph changes and persisting them in MongoDB. MongoDB is the durable source of truth. One bounded universe document contains credentials, session grants, galaxies and star systems with their graphs and revisions. An atomic replacement checks the universe write fence so access changes and graph saves share the same consistency boundary. The [B1 contracts](../phases/b1-backend-foundation/contracts.md) define limits and retry behavior.
 
 Save completed graph actions automatically (for example, the final position after dragging a star). Each save includes the revision the client loaded. MongoDB checks the expected revision and increments it in the same atomic write. If it has changed, reject the stale save, return a conflict, and preserve the client's draft for resolution. This applies even when the owner has the universe open on multiple devices.
 
@@ -65,7 +65,7 @@ The server issues and validates scoped sessions from the room code and the appro
 
 MongoDB and Redis serve complementary purposes. MongoDB persists the graph, access policy and other durable data. Redis may later cache frequently read data, hold expiring sessions or invitation records, support rate limiting, or distribute live events between backend instances.
 
-Start with MongoDB alone. Keep temporary/session data operations behind a small interface if those operations need multiple implementations. Use MongoDB expiration records initially (check expiration when accepting a credential, because TTL deletion can lag). Introduce a Redis implementation when justified or as an isolated learning experiment. Use the standard Redis protocol with server-only connection configuration when the provider supports it. DCISM Redis availability and compatibility remain to be confirmed.
+Start with MongoDB alone. Keep temporary/session data operations behind a small interface if those operations need multiple implementations. Check every embedded grant against its expiry and credential version on use. Prune stale grants when issuing sessions to keep the universe bounded. Introduce a Redis implementation when justified or as an isolated learning experiment. Use the standard Redis protocol with server-only connection configuration when the provider supports it. DCISM Redis availability and compatibility remain to be confirmed.
 
 ### WebSocket-powered live viewing
 

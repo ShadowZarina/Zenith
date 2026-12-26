@@ -1,9 +1,8 @@
-export const collections = Object.freeze({
-  universes: "universes",
-  galaxies: "galaxies",
-  systems: "starSystems",
-  sessions: "sessions",
-});
+export const collections = Object.freeze({ universes: "universes" });
+export const UNIVERSE_SCHEMA_VERSION = 2;
+export const MAX_UNIVERSE_BSON_BYTES = 12 * 1024 * 1024;
+export const MAX_UNIVERSE_METADATA_BYTES = 128 * 1024;
+export const MAX_UNIVERSE_CONTENT_BYTES = MAX_UNIVERSE_BSON_BYTES - MAX_UNIVERSE_METADATA_BYTES;
 
 export const roles = Object.freeze({ owner: "owner", viewer: "viewer" });
 export const universeStates = Object.freeze({ active: "active", deleting: "deleting" });
@@ -19,6 +18,10 @@ export const limits = Object.freeze({
   stars: 500,
   connections: 2000,
   coordinate: 1_000_000,
+  galaxies: 16,
+  systems: 64,
+  sessions: 64,
+  viewerSessions: 63,
 });
 
 export function isDomainId(value) {
@@ -39,9 +42,8 @@ export function permissionsForRole(role) {
   return { canEdit: role === roles.owner, canManageAccess: role === roles.owner };
 }
 
-// Call only after looking up the session by its verified opaque token.
-export function isSessionCurrent(session, universe, now = new Date()) {
-  if (!session || !universe || universe.state !== universeStates.active || session.universeId !== universe._id) return false;
+function isGrantCurrent(session, universe, now) {
+  if (!session || !universe || universe.schemaVersion !== UNIVERSE_SCHEMA_VERSION || universe.state !== universeStates.active || session.universeId !== universe._id) return false;
   if (session.role !== roles.owner && session.role !== roles.viewer) return false;
   const credential = universe.credentials?.[session.role];
   return session.revokedAt === null
@@ -52,6 +54,26 @@ export function isSessionCurrent(session, universe, now = new Date()) {
     && Number.isSafeInteger(session.credentialVersion)
     && session.credentialVersion >= 1
     && session.credentialVersion === credential.version;
+}
+
+// Verify the grant against the current authoritative universe document.
+export function isSessionCurrent(session, universe, now = new Date()) {
+  if (!session || typeof session.tokenVerifier !== "string" || !session.tokenVerifier || !Array.isArray(universe?.sessions)) return false;
+  const stored = universe.sessions.find((grant) => grant._id === session._id && grant.tokenVerifier === session.tokenVerifier);
+  return isGrantCurrent(session, universe, now)
+    && isGrantCurrent(stored, universe, now)
+    && stored.role === session.role
+    && stored.credentialVersion === session.credentialVersion;
+}
+
+export function findCurrentSession(universe, tokenVerifier, now = new Date()) {
+  if (typeof tokenVerifier !== "string" || !tokenVerifier || !Array.isArray(universe?.sessions)) return null;
+  const session = universe.sessions.find((grant) => grant.tokenVerifier === tokenVerifier);
+  return isGrantCurrent(session, universe, now) ? session : null;
+}
+
+export function currentSessionGrants(universe, now = new Date()) {
+  return (universe.sessions ?? []).filter((grant) => isGrantCurrent(grant, universe, now));
 }
 
 export function projectUniverse(record) {

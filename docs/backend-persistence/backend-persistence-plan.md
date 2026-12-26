@@ -43,7 +43,7 @@ The current `src/features/canvas-prototype/graph/graph.js` already contains the 
 | Star system | Stable ID, universe and galaxy IDs, name, graph revision, stars and connections |
 | Session | Opaque token verifier, universe ID, role, credential version and expiry |
 
-Each star system stores a bounded graph as one MongoDB document. The current canvas already works with arrays of stars and connections, and this layout permits an atomic graph save. Establish request, field, record-count and document-size limits before enabling persistent writes. Revisit the representation if actual systems grow beyond these limits. Index the room code uniquely, index hierarchy lookups and session lookups, and use a TTL index for expired sessions. Persistent universes never expire automatically.
+Store one bounded document per universe, embedding galaxies, star systems with their graphs, and session grants. Index room codes, creation attempts and token verifiers uniquely. Check session expiry on each request and prune stale grants when issuing new ones. A TTL index on embedded grants could delete the entire universe. The [B1 contracts](../phases/b1-backend-foundation/contracts.md) define the 12 MiB budget and record limits. Review actual size and write costs before expanding them.
 
 ### Access and recovery
 
@@ -105,7 +105,7 @@ P0 establishes the [frontend shell](../frontend/frontend-shell-plan.md) first. P
 
 | Segment | Scope and demonstration | Depends on |
 | --- | --- | --- |
-| P1. Backend foundation and shared contracts | Bun API shell, environment configuration, MongoDB connection, version/health checks, common error and graph contracts, initial data validation. Demonstrate a test database connection and documented API shape. | P0 interface agreed; actual DCISM service details are pending |
+| P1. Backend foundation and shared contracts | Bun API shell, environment configuration, MongoDB connection, version/health checks, common error and graph contracts, initial data validation. Demonstrate a test database connection and documented API shape. | 52 local tests and 2 DCISM integration tests passed. Ready for P2. |
 | P2. Universe creation and private access | Create a universe, issue owner and viewer credentials, establish scoped sessions, reopen it from another device, deny invalid or unrelated access. | P1 |
 | P3. Recovery and access lifecycle | Recover ownership, rotate or revoke keys, expire/logout sessions and delete universes safely. Demonstrate an old key or session becoming unusable after rotation. | P2 |
 | P4. Galaxy and star-system persistence | Create a galaxy with `General`, create and read additional systems, enforce hierarchy boundaries, persist and retrieve bounded graph snapshots with atomic revision checks. Demonstrate durable round trips and rejected invalid/stale writes. | P1, P2 |
@@ -196,7 +196,7 @@ Actual staging operations belong to the deployment workstream and require its ex
 
 The local development proxy must support both HTTP and WebSocket upgrades. Hosted staging will need the corresponding HTTPS/WSS proxy support. Keep connection strings and keys on the backend and use scoped credentials for each environment. Confirm MongoDB availability, server topology and Bun driver compatibility, plus hosted WebSocket upgrade/timeout behavior with the deployment workstream before staging integration.
 
-Where a lifecycle action spans MongoDB documents, establish atomic transaction support or a recoverable, idempotent operation before implementing it. For example, galaxy creation must reliably produce one `General` system, and universe deletion must first revoke access, then reliably remove associated data. Coordinate revocation and deletion with in-flight writes so an old session cannot recreate deleted data or commit after access is withdrawn. Ordinary graph saves use single-document atomicity.
+Use the same conditional universe replacement for each coordinated change. A galaxy and its General system are created together. A graph save checks the system revision and the universe write fence. If logout, revocation or deletion commits first, an in-flight save loses its fence and must reauthorize. Deletion marks the universe and invalidates access before the cleanup worker removes the aggregate. See [write coordination](../phases/b1-backend-foundation/contracts.md#6-write-coordination-deletion-and-graph-saves-b3b4).
 
 Redis may later be added behind a focused session or cache interface, using configuration to switch providers. The initial backend requires only MongoDB. Concurrent editor sharing, Yjs/CRDTs, offline synchronization, automatic merges, durable event replay and multi-instance broadcasting are outside this proof of concept.
 
@@ -217,5 +217,5 @@ Write relevant tests as part of each implementation slice. After code changes, p
 
 - [Bun HTTP and WebSockets](https://bun.com/docs/runtime/http/websockets)
 - [MongoDB document modeling](https://www.mongodb.com/docs/manual/data-modeling/) and [atomic updates](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/)
-- [MongoDB JavaScript driver](https://www.mongodb.com/docs/drivers/node/current/) and [TTL indexes](https://www.mongodb.com/docs/manual/core/index-ttl/)
+- [MongoDB JavaScript driver](https://www.mongodb.com/docs/drivers/node/current/) and [embedded data](https://www.mongodb.com/docs/manual/data-modeling/embedding/)
 - [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [sessions](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [WebSockets](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html)
