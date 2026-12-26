@@ -8,7 +8,7 @@ if (!Bun.semver.satisfies(Bun.version, ">=1.4.5")) {
 
 const frontend = fileURLToPath(new URL("../Zenith/frontend/", import.meta.url));
 const backend = fileURLToPath(new URL("../Zenith/backend/", import.meta.url));
-const frontendTest = { cwd: frontend, args: ["--no-env-file", "test", "src/app", "src/features/canvas-prototype"] };
+const frontendTest = { cwd: frontend, args: ["--no-env-file", "test", "src/app", "src/features/canvas-prototype", "scripts/api-proxy.test.js"] };
 const backendTest = { cwd: backend, args: [
   "--no-env-file", "test", "config.test.js", "http.test.js", "contracts", "db", "graph", "testing/fixture-safety.test.js",
 ] };
