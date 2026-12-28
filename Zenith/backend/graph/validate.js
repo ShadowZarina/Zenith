@@ -1,5 +1,5 @@
 import { ApiError } from "../contracts/errors.js";
-import { isDomainId, isRevision, limits, MAX_JSON_BYTES } from "../contracts/model.js";
+import { isDomainId, isRevision, isStarColor, limits, MAX_JSON_BYTES } from "../contracts/model.js";
 
 function invalid(field) {
   throw new ApiError("INVALID_GRAPH", { field });
@@ -16,14 +16,16 @@ function id(value, field) {
   return value;
 }
 
-function text(value, maxLength, field, allowEmpty = false) {
-  if (typeof value !== "string" || value.length > maxLength || (!allowEmpty && !value.trim())) invalid(field);
-  return value;
+function text(value, maxLength, field, { allowEmpty = false, trim = false } = {}) {
+  if (typeof value !== "string" || !value.isWellFormed()) invalid(field);
+  const normalized = trim ? value.trim() : value;
+  if (normalized.length > maxLength || (!allowEmpty && !normalized.trim())) invalid(field);
+  return normalized;
 }
 
 function tags(value, field) {
   if (!Array.isArray(value) || value.length > limits.tags) invalid(field);
-  const normalized = value.map((tag, index) => text(tag, limits.tagLength, `${field}[${index}]`).trim());
+  const normalized = value.map((tag, index) => text(tag, limits.tagLength, `${field}[${index}]`, { trim: true }));
   if (new Set(normalized).size !== normalized.length) invalid(field);
   return normalized;
 }
@@ -34,12 +36,12 @@ function coordinate(value, field) {
 }
 
 function validateStar(star, parent, field) {
-  checkShape(star, ["id", "name", "galaxyId", "systemId", "position", "description", "tags"], field);
+  checkShape(star, ["id", "name", "galaxyId", "systemId", "position", "color", "description", "tags"], field);
   if (star.galaxyId !== parent.galaxyId || star.systemId !== parent.systemId) invalid(field);
   checkShape(star.position, ["x", "y"], `${field}.position`);
   const result = {
     id: id(star.id, `${field}.id`),
-    name: text(star.name, limits.name, `${field}.name`).trim(),
+    name: text(star.name, limits.name, `${field}.name`, { trim: true }),
     galaxyId: parent.galaxyId,
     systemId: parent.systemId,
     position: {
@@ -47,8 +49,18 @@ function validateStar(star, parent, field) {
       y: coordinate(star.position.y, `${field}.position.y`),
     },
   };
-  if (star.description !== undefined) result.description = text(star.description, limits.description, `${field}.description`, true);
-  if (star.tags !== undefined) result.tags = tags(star.tags, `${field}.tags`);
+  if (star.color !== undefined) {
+    if (!isStarColor(star.color)) invalid(`${field}.color`);
+    result.color = star.color;
+  }
+  if (star.description !== undefined) {
+    const description = text(star.description, limits.description, `${field}.description`, { allowEmpty: true });
+    if (description) result.description = description;
+  }
+  if (star.tags !== undefined) {
+    const starTags = tags(star.tags, `${field}.tags`);
+    if (starTags.length > 0) result.tags = starTags;
+  }
   return result;
 }
 
@@ -59,7 +71,7 @@ function validateConnection(edge, starIds, field) {
   if (!starIds.has(source) || !starIds.has(target) || source === target) invalid(field);
   const result = { id: id(edge.id, `${field}.id`), source, target, tags: tags(edge.tags, `${field}.tags`) };
   if (edge.label !== undefined) {
-    const label = text(edge.label, limits.label, `${field}.label`, true).trim();
+    const label = text(edge.label, limits.label, `${field}.label`, { allowEmpty: true, trim: true });
     if (label) result.label = label;
   }
   return result;
@@ -105,8 +117,9 @@ export function validateGraphSave(body, parent) {
   if (!isRevision(body.expectedRevision) || body.expectedRevision === Number.MAX_SAFE_INTEGER) invalid("expectedRevision");
   const graph = validateGraphSnapshot({ stars: body.stars, connections: body.connections }, parent);
   const save = { expectedRevision: body.expectedRevision, ...graph };
-  if (new TextEncoder().encode(JSON.stringify(save)).byteLength > MAX_JSON_BYTES) {
-    throw new ApiError("PAYLOAD_TOO_LARGE");
+  const bytes = new TextEncoder().encode(JSON.stringify(save)).byteLength;
+  if (bytes > MAX_JSON_BYTES) {
+    throw new ApiError("PAYLOAD_TOO_LARGE", { field: "graph", limit: MAX_JSON_BYTES, bytes });
   }
   return save;
 }
