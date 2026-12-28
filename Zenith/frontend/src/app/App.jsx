@@ -94,9 +94,11 @@ function buildSystemMetricsMaps(galaxies, systems, graphs, revisions) {
   const linkCountsBySystem = {};
   const revisionsBySystem = {};
   const starCountsByGalaxy = {};
+  const systemCountsByGalaxy = {};
 
   for (const galaxy of galaxies) {
     starCountsByGalaxy[galaxy.id] = 0;
+    systemCountsByGalaxy[galaxy.id] = 0;
   }
   for (const system of systems) {
     const graph = graphs[system.id] ?? { stars: [], connections: [] };
@@ -105,9 +107,11 @@ function buildSystemMetricsMaps(galaxies, systems, graphs, revisions) {
     linkCountsBySystem[system.id] = graph.connections.length;
     revisionsBySystem[system.id] = revisions[system.id] ?? 0;
     starCountsByGalaxy[system.galaxyId] = (starCountsByGalaxy[system.galaxyId] ?? 0) + starCount;
+    systemCountsByGalaxy[system.galaxyId] = (systemCountsByGalaxy[system.galaxyId] ?? 0) + 1;
   }
   return {
     starCountsByGalaxy,
+    systemCountsByGalaxy,
     starCountsBySystem,
     linkCountsBySystem,
     revisionsBySystem,
@@ -1595,6 +1599,7 @@ export function App() {
                       selectedGalaxyId={selection.type === "galaxy" ? selection.id : null}
                       selectedSystemId={selection.type === "system" ? selection.id : null}
                       starCountsByGalaxy={cosmosMetrics.starCountsByGalaxy}
+                      systemCountsByGalaxy={cosmosMetrics.systemCountsByGalaxy}
                       starCountsBySystem={cosmosMetrics.starCountsBySystem}
                       linkCountsBySystem={cosmosMetrics.linkCountsBySystem}
                       revisionsBySystem={cosmosMetrics.revisionsBySystem}

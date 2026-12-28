@@ -520,6 +520,9 @@ export function InspectorRail({
                 <span>Enter galaxy</span>
                 <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
               </Button>
+              <p className="inline-hint" style={{ marginTop: 0 }}>
+                Card position is cosmetic and saved on this device. Galaxies cannot be connected.
+              </p>
             </div>
           ) : selectedSystem && systemStats ? (
             <div className="inspector-empty">
@@ -555,6 +558,9 @@ export function InspectorRail({
                 <span>Open star system</span>
                 <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
               </Button>
+              <p className="inline-hint" style={{ marginTop: 0 }}>
+                Card position is cosmetic and saved on this device. Connections live inside star systems.
+              </p>
             </div>
           ) : (
             <div className="inspector-empty">
