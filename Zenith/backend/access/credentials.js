@@ -21,34 +21,46 @@ function issueSecret(purpose) {
   return { secret, credential: { verifier, version: 1 } };
 }
 
+export function isValidSecret(secret) {
+  return typeof secret === "string" && /^[A-Za-z0-9_-]{43}$/.test(secret);
+}
+
 function matchesSecret(purpose, secret, verifier) {
-  if (typeof secret !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(secret)) return false;
+  if (!isValidSecret(secret)) return false;
   if (!/^[a-f0-9]{64}$/.test(verifier)) return false;
   return timingSafeEqual(secretDigest(purpose, secret), Buffer.from(verifier, "hex"));
 }
 
-function hasFields(value, ...fields) {
+export function hasFields(value, ...fields) {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).length === fields.length
     && fields.every((field) => Object.hasOwn(value, field));
 }
 
-function isValidPassword(password) {
-  return typeof password === "string" && password.length >= 12 && password.length <= 128
-    && password.isWellFormed();
+function isPasswordRecovery(recovery) {
+  if (recovery?.kind !== "password" || !hasFields(recovery, "kind", "password")) return false;
+  const { password } = recovery;
+  return typeof password === "string" && password.length >= 12 && password.length <= 128 && password.isWellFormed();
+}
+
+export function isRecoverySetup(recovery) {
+  return (recovery?.kind === "code" && hasFields(recovery, "kind")) || isPasswordRecovery(recovery);
+}
+
+export function isRecoveryProof(recovery) {
+  return (recovery?.kind === "code" && hasFields(recovery, "kind", "code") && isValidSecret(recovery.code))
+    || isPasswordRecovery(recovery);
 }
 
 async function issueRecovery(recovery) {
-  if (recovery?.kind === "code" && hasFields(recovery, "kind")) {
+  if (!isRecoverySetup(recovery)) throw new ApiError("INVALID_REQUEST", { field: "recovery" });
+  if (recovery.kind === "code") {
     const { secret, credential } = issueSecret("recovery");
     return { credential: { kind: "code", ...credential }, issuance: { kind: "code", code: secret } };
   }
-  if (recovery?.kind === "password" && hasFields(recovery, "kind", "password") && isValidPassword(recovery.password)) {
-    const verifier = await Bun.password.hash(recovery.password, passwordOptions);
-    if (!verifier.startsWith(passwordProfile)) throw new ApiError("INTERNAL_ERROR");
-    return { credential: { kind: "password", verifier, version: 1 }, issuance: { kind: "password" } };
-  }
-  throw new ApiError("INVALID_REQUEST", { field: "recovery" });
+  const verifier = await Bun.password.hash(recovery.password, passwordOptions);
+  if (!verifier.startsWith(passwordProfile)) throw new ApiError("INTERNAL_ERROR");
+  return { credential: { kind: "password", verifier, version: 1 }, issuance: { kind: "password" } };
 }
 
 export async function issueCredentials(recovery) {
@@ -72,6 +84,37 @@ function hasVerifier(credential) {
   return isRevision(credential?.version) && credential.version > 0 && typeof credential.verifier === "string";
 }
 
+export function nextCredentialVersion(credential) {
+  const version = credential?.version;
+  if (!Number.isSafeInteger(version) || version < 1 || version === Number.MAX_SAFE_INTEGER) {
+    throw new ApiError("CONFLICT");
+  }
+  return version + 1;
+}
+
+export async function replaceOwnerCredentials(current, recovery) {
+  const ownerVersion = nextCredentialVersion(current.owner);
+  const recoveryVersion = nextCredentialVersion(current.recovery);
+  const replacement = await issueRecovery(recovery);
+  const owner = issueSecret(roles.owner);
+  return {
+    credentials: {
+      ...current,
+      owner: { ...owner.credential, version: ownerVersion },
+      recovery: { ...replacement.credential, version: recoveryVersion },
+    },
+    issuance: { ownerKey: owner.secret, recovery: replacement.issuance },
+  };
+}
+
+export function replaceViewerCredential(current, action) {
+  const version = nextCredentialVersion(current);
+  if (action === "revoke") return { credential: { verifier: null, version } };
+  if (action !== "rotate") throw new ApiError("INVALID_REQUEST");
+  const viewer = issueSecret(roles.viewer);
+  return { credential: { ...viewer.credential, version }, issuance: { viewerKey: viewer.secret } };
+}
+
 export function verifyAccessKey(credentials, role, key) {
   if (role !== roles.owner && role !== roles.viewer) return false;
   const credential = credentials?.[role];
@@ -80,12 +123,11 @@ export function verifyAccessKey(credentials, role, key) {
 
 export async function verifyRecoveryCredential(credentials, recovery) {
   const stored = credentials?.recovery;
-  if (!hasVerifier(stored) || stored.kind !== recovery?.kind) return false;
+  if (!hasVerifier(stored) || stored.kind !== recovery?.kind || !isRecoveryProof(recovery)) return false;
   if (stored.kind === "code") {
-    return hasFields(recovery, "kind", "code") && matchesSecret("recovery", recovery.code, stored.verifier);
+    return matchesSecret("recovery", recovery.code, stored.verifier);
   }
-  if (stored.kind !== "password" || !hasFields(recovery, "kind", "password")
-    || !isValidPassword(recovery.password) || !stored.verifier.startsWith(passwordProfile)) return false;
+  if (!stored.verifier.startsWith(passwordProfile)) return false;
 
   try {
     return await Bun.password.verify(recovery.password, stored.verifier, passwordOptions.algorithm);
