@@ -1,0 +1,371 @@
+import { useState } from "react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  FlaskConical,
+  KeyRound,
+  Search,
+} from "lucide-react";
+import {
+  Button,
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "../../components/ui/index.js";
+import { BACKEND_STATE_SHORT_LABELS, ROLE_LABELS } from "./constants.js";
+
+function getStatusDotTone({ backendState, health, isDirty }) {
+  if (backendState === "error" || backendState === "lost" || health?.status === "unreachable") {
+    return "rose";
+  }
+  if (backendState === "conflict" || backendState === "limit" || health?.status === "degraded") {
+    return "amber";
+  }
+  if (backendState === "loading") return "sky";
+  if (backendState === "empty") return "muted";
+  if (isDirty) return "amber";
+  return "sage";
+}
+
+function getSimTagClass(backendState) {
+  if (backendState === "error" || backendState === "lost") return "sim-tag is-error";
+  if (backendState === "loading") return "sim-tag is-loading";
+  return "sim-tag";
+}
+
+function getHealthStatusText(health, backendState, errorCode) {
+  if (backendState === "error" && errorCode === "503") return "degraded (503)";
+  if (health?.status === "degraded") return `degraded (${health.httpStatus ?? 503})`;
+  if (health?.status === "unreachable") return "unreachable";
+  if (health?.status === "ready") return `ok (${health.httpStatus ?? 200})`;
+  return "pending";
+}
+
+export function Topbar({
+  onBack,
+  onGoHome,
+  onNavigateLevel,
+  onOpenCommand,
+  onOpenSharing,
+  onToggleLab,
+  labOpen = false,
+  health = null,
+  healthChecking = false,
+  onRecheckHealth,
+  backendState = "ready",
+  errorCode = "503",
+  limitMode = "409",
+  mode = "sandbox",
+  activeRevision = 0,
+  isDirty = false,
+  universe = null,
+  galaxies = [],
+  systems = [],
+  activeGalaxy = null,
+  activeSystem = null,
+  canvasLevel = "universe",
+  portalContainer,
+}) {
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+
+  const universeLabel = universe?.name || "Universe";
+  const backLabel = canvasLevel === "system"
+    ? (activeGalaxy?.name || "Galaxy")
+    : canvasLevel === "galaxy"
+      ? "Home"
+      : "Entry";
+
+  const roleLabel = ROLE_LABELS[mode] ?? "Sandbox";
+  const dotTone = getStatusDotTone({ backendState, health, isDirty });
+  const healthStatusText = getHealthStatusText(health, backendState, errorCode);
+  const isHealthHealthy = health?.status === "ready" && !(backendState === "error" && errorCode === "503");
+
+  const simShort = backendState === "error"
+    ? `${errorCode} Error`
+    : backendState === "limit"
+      ? (limitMode === "413" ? "413 Size" : "409 Limit")
+      : (BACKEND_STATE_SHORT_LABELS[backendState] ?? backendState);
+
+  function handleJump(target) {
+    setJumpOpen(false);
+    onNavigateLevel?.(target);
+  }
+
+  function handleBackClick() {
+    if (canvasLevel === "universe") {
+      (onGoHome ?? onBack)?.();
+      return;
+    }
+    onBack?.();
+  }
+
+  return (
+    <header className="topbar">
+      <div className="topbar-left">
+        <button
+          type="button"
+          className="back-link"
+          onClick={handleBackClick}
+          aria-label={canvasLevel === "universe" ? "Back to Entry" : `Back to ${backLabel}`}
+        >
+          <ChevronLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+          <span>{backLabel}</span>
+        </button>
+
+        <span className="topbar-divider hide-mobile" aria-hidden="true" />
+
+        <nav className="crumb-nav" aria-label="Workspace location" style={{ display: "inline-flex", alignItems: "center", gap: 2, minWidth: 0 }}>
+          <button
+            type="button"
+            className="crumb-trigger"
+            onClick={() => onNavigateLevel?.({ level: "universe", galaxyId: null, systemId: null })}
+            style={{ padding: "0 6px" }}
+            aria-current={canvasLevel === "universe" ? "page" : undefined}
+          >
+            <span className={`crumb-seg ${canvasLevel === "universe" ? "current" : ""}`}>
+              {universeLabel}
+            </span>
+          </button>
+
+          {activeGalaxy && (canvasLevel === "galaxy" || canvasLevel === "system") ? (
+            <>
+              <span className="crumb-sep hide-mobile" aria-hidden="true">/</span>
+              <button
+                type="button"
+                className="crumb-trigger hide-mobile"
+                onClick={() => onNavigateLevel?.({ level: "galaxy", galaxyId: activeGalaxy.id, systemId: null })}
+                style={{ padding: "0 6px" }}
+                aria-current={canvasLevel === "galaxy" ? "page" : undefined}
+              >
+                <span className={`crumb-seg ${canvasLevel === "galaxy" ? "current" : ""}`}>
+                  {activeGalaxy.name}
+                </span>
+              </button>
+            </>
+          ) : null}
+
+          {activeSystem && canvasLevel === "system" ? (
+            <>
+              <span className="crumb-sep hide-mobile" aria-hidden="true">/</span>
+              <button
+                type="button"
+                className="crumb-trigger"
+                onClick={() => onNavigateLevel?.({
+                  level: "system",
+                  galaxyId: activeSystem.galaxyId,
+                  systemId: activeSystem.id,
+                })}
+                style={{ padding: "0 6px" }}
+                aria-current="page"
+              >
+                <span className="crumb-seg current">{activeSystem.name}</span>
+              </button>
+            </>
+          ) : null}
+
+          <Popover open={jumpOpen} onOpenChange={setJumpOpen}>
+            <PopoverTrigger
+              className="btn btn-ghost btn-icon"
+              style={{ width: 26, height: 26 }}
+              aria-label="Quick jump to galaxy or star system"
+            >
+              <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverContent
+              side="bottom"
+              align="start"
+              className="crumb-popover"
+              container={portalContainer}
+            >
+              <PopoverTitle>Jump to destination</PopoverTitle>
+              <div className="pop-list">
+                <button
+                  type="button"
+                  className={`pop-item ${canvasLevel === "universe" ? "is-active" : ""}`}
+                  onClick={() => handleJump({ level: "universe", galaxyId: null, systemId: null })}
+                >
+                  <span>{universeLabel}</span>
+                  <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>Universe</span>
+                </button>
+
+                {galaxies.map((galaxy) => {
+                  const childSystems = systems.filter((sys) => sys.galaxyId === galaxy.id);
+                  const isGalaxyCurrent = canvasLevel === "galaxy" && activeGalaxy?.id === galaxy.id;
+                  return (
+                    <div key={galaxy.id}>
+                      <div className="pop-sep" style={{ margin: "6px 0" }} />
+                      <button
+                        type="button"
+                        className={`pop-item ${isGalaxyCurrent ? "is-active" : ""}`}
+                        onClick={() => handleJump({ level: "galaxy", galaxyId: galaxy.id, systemId: null })}
+                      >
+                        <span style={{ fontWeight: 500 }}>{galaxy.name}</span>
+                        <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>
+                          {childSystems.length} sys
+                        </span>
+                      </button>
+                      {childSystems.map((sys) => {
+                        const isSysCurrent = canvasLevel === "system" && activeSystem?.id === sys.id;
+                        return (
+                          <button
+                            key={sys.id}
+                            type="button"
+                            className={`pop-item ${isSysCurrent ? "is-active" : ""}`}
+                            style={{ paddingLeft: 20 }}
+                            onClick={() => handleJump({ level: "system", galaxyId: galaxy.id, systemId: sys.id })}
+                          >
+                            <span>{sys.name}</span>
+                            {sys.isDefault ? (
+                              <span className="tree-badge">Default</span>
+                            ) : (
+                              <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>System</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </nav>
+      </div>
+
+      <div className="topbar-right">
+        <button
+          type="button"
+          className="cmd-trigger"
+          onClick={onOpenCommand}
+          aria-label="Open search and commands"
+        >
+          <Search size={14} strokeWidth={1.5} aria-hidden="true" />
+          <span className="cmd-label hide-mobile">Search</span>
+          <kbd className="kbd hide-mobile">⌘K</kbd>
+        </button>
+
+        <Popover open={healthOpen} onOpenChange={setHealthOpen}>
+          <div className="status-strip" role="group" aria-label="Session and sync status">
+            <PopoverTrigger
+              className="status-seg"
+              aria-label="View API health and sync details"
+            >
+              <span className={`pill-dot ${dotTone}`} aria-hidden="true" />
+              <span>{roleLabel}</span>
+              <span className="hide-mobile" style={{ color: "var(--border-strong)" }} aria-hidden="true">|</span>
+              <span className="mono hide-mobile" style={{ fontSize: 11.5 }}>
+                rev {activeRevision}
+              </span>
+              {isDirty ? (
+                <span className="hide-mobile" style={{ fontSize: 11, color: "var(--accent-amber)" }}>
+                  unsaved
+                </span>
+              ) : null}
+              {backendState !== "ready" ? (
+                <span className={getSimTagClass(backendState)}>
+                  Sim · {simShort}
+                </span>
+              ) : null}
+            </PopoverTrigger>
+          </div>
+
+          <PopoverContent
+            side="bottom"
+            align="end"
+            className="health-popover"
+            container={portalContainer}
+          >
+            <PopoverTitle>/api/health &amp; Sync</PopoverTitle>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--ink-muted)" }}>API Status</span>
+                <span
+                  className="mono"
+                  style={{ color: isHealthHealthy ? "var(--accent-sage)" : "var(--accent-amber)" }}
+                >
+                  {healthStatusText}
+                </span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--ink-muted)" }}>Source</span>
+                <span className="mono">{health?.source ?? "live"}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--ink-muted)" }}>Latency</span>
+                <span className="mono">
+                  {health?.status === "degraded" || health?.status === "unreachable"
+                    ? "timeout"
+                    : (typeof health?.latencyMs === "number" ? `${health.latencyMs} ms` : "—")}
+                </span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--ink-muted)" }}>Active rev</span>
+                <span className="mono">
+                  rev {activeRevision}{isDirty ? " (unsaved)" : ""}
+                </span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--ink-muted)" }}>Simulated state</span>
+                <span className="mono">{simShort}</span>
+              </div>
+              <div className="pop-sep" style={{ margin: "4px 0" }} />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ color: "var(--ink-muted)" }}>Role</span>
+                <span className="mono" style={{ color: "var(--accent-gold)" }}>{roleLabel}</span>
+              </div>
+              <Button
+                size="sm"
+                style={{ marginTop: 4, width: "100%" }}
+                disabled={healthChecking}
+                onClick={onRecheckHealth}
+              >
+                {healthChecking ? "Checking…" : "Re-check health"}
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <div className="tool-group" role="group" aria-label="Workspace tools">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onOpenSharing}
+                  aria-label="Sharing and keys"
+                >
+                  <KeyRound size={15} strokeWidth={1.5} aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent container={portalContainer}>Sharing &amp; Keys</TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  active={labOpen}
+                  aria-expanded={labOpen}
+                  aria-label="Lab testbench"
+                  onClick={onToggleLab}
+                >
+                  <FlaskConical size={15} strokeWidth={1.5} aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent container={portalContainer}>Lab testbench</TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
+    </header>
+  );
+}
