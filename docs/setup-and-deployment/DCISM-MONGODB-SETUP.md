@@ -2,7 +2,7 @@
 
 Use the [staging quickstart](DCISM-STAGING-QUICKSTART.md) for daily startup. The post-move checks on December 24, 2026 (Philippine time) confirmed HTTP 200 and ready status on public staging, the SSH tunnel and the local frontend proxy.
 
-**Database status** — The original transaction test returned error 20 (`IllegalOperation`) on standalone MongoDB 8.0.38. The revised [single-document model](phases/b1-backend-foundation/contracts.md#6-write-coordination-deletion-and-graph-saves-b3b4) passed both isolated integration tests on December 26, 2026 (Philippine time). The [B1 report](phases/b1-backend-foundation/handoff.md#standalone-verification-results) records the concurrency, index and cleanup checks.
+**Database status** — The original transaction test returned error 20 (`IllegalOperation`) on standalone MongoDB 8.0.38. The revised [single-document model](../plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md#6-write-coordination-deletion-and-graph-saves-b3b4) passed both isolated integration tests on December 26, 2026 (Philippine time). The [B1 report](../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md#standalone-verification-results) records the concurrency, index and cleanup checks.
 
 ## 1. Create just the test database first (completed)
 
@@ -124,4 +124,4 @@ curl.exe -i http://127.0.0.1:3000/api/health
 
 Both local health checks should return HTTP 200 with the same JSON. If the local direct health request resets, first run `curl -i http://127.0.0.1:20366/api/health` in a separate DCISM SSH terminal to determine whether the staging API is still accepting connections. If it is unavailable, restart the staging backend using the private staging configuration. If it returns 200 on DCISM, investigate the SSH forwarding channel. The Custom App HTTPS health route has been independently verified. The API currently serves the health route; serving the hosted frontend on the Custom App domain and WebSocket proxying require their corresponding implementation and acceptance checkpoints.
 
-Related documents: [B1 contracts](phases/b1-backend-foundation/contracts.md), [B1 handoff](phases/b1-backend-foundation/handoff.md), [DCISM deployment topology](DCISM-DEPLOYMENT.md), [staging source reset](DCISM-STAGING-RESET.md).
+Related documents: [B1 contracts](../plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md), [B1 handoff](../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md), [DCISM deployment topology](DCISM-DEPLOYMENT.md), [staging source reset](DCISM-STAGING-RESET.md).

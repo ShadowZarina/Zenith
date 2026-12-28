@@ -11,11 +11,11 @@ The [staging quickstart](DCISM-STAGING-QUICKSTART.md) covers the running Custom 
 
 The domain directories contain source checkouts. Require Custom Application Hosting before using this layout. Do not expose either checkout through a static document root. Use independent application processes, environment files, databases and users. The local frontend proxies `/api` through the SSH tunnel on port 4300.
 
-The deployed staging API serves health only. The operator started it with `nohup` and the [post-move checks](DCISM-STAGING-QUICKSTART.md) confirmed public HTTPS and local forwarding. The [standalone MongoDB changes](phases/b1-backend-foundation/handoff.md) passed local and isolated integration tests. Deployment requires separate approval. Crash/reboot supervision, hosted frontend delivery and WebSocket routing remain future work.
+The deployed staging API serves health only. The operator started it with `nohup` and the [post-move checks](DCISM-STAGING-QUICKSTART.md) confirmed public HTTPS and local forwarding. The [standalone MongoDB changes](../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md) passed local and isolated integration tests. Deployment requires separate approval. Crash/reboot supervision, hosted frontend delivery and WebSocket routing remain future work.
 
 ## Prepare a release
 
-1. Review the intended commit and its root `bun.lock`. Complete the approved checks in the [layout handoff](repository-layout-handoff.md). Confirm the staging Custom App and its port in DCISM.
+1. Review the intended commit and its root `bun.lock`. Complete the approved checks in the [B1 verification commands](../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md#verification-commands). Confirm the staging Custom App and its port in DCISM.
 2. Confirm a clean checkout, branch and revision. Use the [staging reset guide](DCISM-STAGING-RESET.md) only if recovery is needed.
 3. Promote the reviewed staging revision to `production` only after staging acceptance. Record the release SHA, Bun version and rollback revision for each environment.
 

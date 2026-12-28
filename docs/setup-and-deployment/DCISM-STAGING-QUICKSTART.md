@@ -10,7 +10,7 @@ Normal daily setup requires two Windows terminals (the SSH API tunnel and local 
 | [SSH API tunnel on port 4300](http://127.0.0.1:4300/api/health) | HTTP 200, ready |
 | [Frontend proxy on port 3000](http://127.0.0.1:3000/api/health) | HTTP 200, ready |
 
-All three returned `{"data":{"status":"ready"}}` on the deployed B1 version. The temporary frontend also served `/` with HTTP 200 and was stopped afterward. These checks predate the [standalone MongoDB redesign](phases/b1-backend-foundation/contracts.md).
+All three returned `{"data":{"status":"ready"}}` on the deployed B1 version. The temporary frontend also served `/` with HTTP 200 and was stopped afterward. These checks predate the [standalone MongoDB redesign](../plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md).
 
 **Staging layout**
 
