@@ -15,8 +15,12 @@ export async function requireProductIndexes(database) {
   const hasUnique = (field) => indexes.some((index) =>
     index.unique === true && index.key[field] === 1 && Object.keys(index.key).length === 1
     && !index.sparse && !index.partialFilterExpression && index.expireAfterSeconds === undefined);
+  const hasState = indexes.some((index) =>
+    index.name === "universe_state" && index.key?.state === 1 && Object.keys(index.key).length === 1
+    && !index.unique && !index.sparse && !index.partialFilterExpression
+    && index.expireAfterSeconds === undefined);
   const tokens = indexes.find((index) => index.name === "unique_universe_session_token");
-  if (!hasUnique("roomCode") || !hasUnique("creationAttemptId")
+  if (!hasUnique("roomCode") || !hasUnique("creationAttemptId") || !hasState
     || tokens?.unique !== true || tokens.key["sessions.tokenVerifier"] !== 1
     || Object.keys(tokens.key).length !== 1
     || tokens.partialFilterExpression?.["sessions.tokenVerifier"]?.$exists !== true

@@ -56,6 +56,7 @@ export function memoryDatabase() {
         return [
           { name: "unique_room_code", key: { roomCode: 1 }, unique: true },
           { name: "unique_creation_attempt", key: { creationAttemptId: 1 }, unique: true },
+          { name: "universe_state", key: { state: 1 } },
           {
             name: "unique_universe_session_token", key: { "sessions.tokenVerifier": 1 }, unique: true,
             partialFilterExpression: { "sessions.tokenVerifier": { $exists: true } },

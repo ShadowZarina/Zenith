@@ -1,6 +1,37 @@
 import { expect, test } from "bun:test";
-import { initializeIndexes } from "./indexes.js";
+import { initializeIndexes, requireProductIndexes } from "./indexes.js";
 import { collections } from "../contracts/model.js";
+
+function validProductIndexes() {
+  return [
+    { name: "unique_room_code", key: { roomCode: 1 }, unique: true },
+    { name: "unique_creation_attempt", key: { creationAttemptId: 1 }, unique: true },
+    { name: "universe_state", key: { state: 1 } },
+    {
+      name: "unique_universe_session_token",
+      key: { "sessions.tokenVerifier": 1 },
+      unique: true,
+      partialFilterExpression: { "sessions.tokenVerifier": { $exists: true } },
+    },
+  ];
+}
+
+function databaseWithIndexes(list) {
+  return {
+    collection(collectionName) {
+      expect(collectionName).toBe(collections.universes);
+      return {
+        listIndexes() {
+          return {
+            async toArray() {
+              return list;
+            },
+          };
+        },
+      };
+    },
+  };
+}
 
 test("bootstrap uses additive universe indexes and no document TTL", async () => {
   const indexes = new Map();
@@ -27,4 +58,29 @@ test("bootstrap uses additive universe indexes and no document TTL", async () =>
   expect(sessionIndex.options.partialFilterExpression).toEqual({ "sessions.tokenVerifier": { $exists: true } });
   const ttl = [...indexes.values()].filter(({ options }) => options.expireAfterSeconds !== undefined);
   expect(ttl).toEqual([]);
+});
+
+test("requireProductIndexes passes when all four compatible indexes exist", async () => {
+  await expect(requireProductIndexes(databaseWithIndexes(validProductIndexes()))).resolves.toBeUndefined();
+});
+
+test("requireProductIndexes rejects missing or incompatible universe_state index", async () => {
+  const withoutState = validProductIndexes().filter((index) => index.name !== "universe_state");
+  await expect(requireProductIndexes(databaseWithIndexes(withoutState)))
+    .rejects.toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
+
+  const incompatible = [
+    { name: "state_other", key: { state: 1 } },
+    { name: "universe_state", key: { status: 1 } },
+    { name: "universe_state", key: { state: 1, roomCode: 1 } },
+    { name: "universe_state", key: { state: 1 }, unique: true },
+    { name: "universe_state", key: { state: 1 }, sparse: true },
+    { name: "universe_state", key: { state: 1 }, partialFilterExpression: { state: { $exists: true } } },
+    { name: "universe_state", key: { state: 1 }, expireAfterSeconds: 60 },
+  ];
+
+  for (const badStateIndex of incompatible) {
+    await expect(requireProductIndexes(databaseWithIndexes([...withoutState, badStateIndex])))
+      .rejects.toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
+  }
 });
