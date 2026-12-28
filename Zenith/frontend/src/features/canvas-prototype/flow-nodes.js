@@ -15,6 +15,8 @@ export function createFlowNodes(stars, measurements, selectedStar, connectingFro
     type: "star",
     position: star.position,
     selected: selectedStar === star.id,
+    ariaLabel: star.name,
+    domAttributes: { "data-zenith-star-id": star.id },
     zIndex: 1,
     style: { width: STAR_WIDTH, height: STAR_HEIGHT },
     measured: measurements[star.id],

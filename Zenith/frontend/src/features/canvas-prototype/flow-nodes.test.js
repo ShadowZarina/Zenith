@@ -15,6 +15,12 @@ describe("star connection center", () => {
 });
 
 describe("controlled canvas measurements", () => {
+  test("exposes a readable wrapper label and stable keyboard activation identity", () => {
+    const [node] = createFlowNodes(stars, {}, null, null);
+    expect(node.ariaLabel).toBe("Star A");
+    expect(node.domAttributes["data-zenith-star-id"]).toBe("a");
+  });
+
   test("retains measured dimensions when connection selection changes", () => {
     const measured = updateMeasurements({}, [
       { type: "dimensions", id: "a", dimensions: { width: 144, height: 80 } },
