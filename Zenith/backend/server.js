@@ -4,7 +4,23 @@ import { createApiHandler } from "./api.js";
 import { errorResponse, MAX_JSON_BYTES } from "./http.js";
 import { startDeletionWorker } from "./universes/deletion-service.js";
 
-export async function startServer(config = readConfig()) {
+const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+
+export async function withShutdownTimeout(promise, timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Shutdown step timed out after ${timeoutMs}ms.`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([Promise.resolve(promise), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function startServer(config = readConfig(), { shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS } = {}) {
   const connection = createDatabaseConnection(config.database);
   let server;
   try {
@@ -31,10 +47,13 @@ export async function startServer(config = readConfig()) {
   function stop() {
     stopping ??= (async () => {
       try {
-        await server.stop();
+        await withShutdownTimeout(server.stop(), shutdownTimeoutMs);
       } finally {
-        await stopCleanup();
-        await connection.close();
+        try {
+          await withShutdownTimeout(stopCleanup(), shutdownTimeoutMs);
+        } finally {
+          await withShutdownTimeout(connection.close(), shutdownTimeoutMs);
+        }
       }
     })();
     return stopping;
