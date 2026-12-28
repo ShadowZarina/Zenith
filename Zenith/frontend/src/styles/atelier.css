@@ -1738,10 +1738,41 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
   color: var(--ink-primary);
 }
 
+.canvas-warp-host {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
 .canvas-warp-layer {
   position: absolute;
   inset: 0;
   transform-origin: var(--warp-ox, 50%) var(--warp-oy, 50%);
+}
+
+.canvas-warp-host > .canvas-warp-layer {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.canvas-warp-host > .canvas-warp-layer > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.canvas-warp-layer.warp-leave-in,
+.canvas-warp-layer.warp-enter-in,
+.canvas-warp-layer.warp-leave-out,
+.canvas-warp-layer.warp-enter-out {
   will-change: transform, opacity;
 }
 

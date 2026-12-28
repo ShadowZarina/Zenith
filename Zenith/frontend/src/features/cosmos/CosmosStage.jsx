@@ -58,6 +58,7 @@ export function CosmosStage({
   revisionsBySystem = null,
   warpDirection = null,
   warpOrigin = null,
+  disableInnerWarp = false,
   canEdit = false,
   hideLevelHint = false,
   onSelectGalaxy,
@@ -96,8 +97,8 @@ export function CosmosStage({
 
       {!hideLevelHint && <span className="level-hint">{levelLabel}</span>}
 
-      <ZoomWarpLayer levelKey={levelKey} direction={warpDirection} origin={warpOrigin}>
-        {isGalaxyLevel ? (
+      {disableInnerWarp ? (
+        isGalaxyLevel ? (
           <SystemCardGrid
             galaxy={activeGalaxy}
             systems={systems}
@@ -123,8 +124,38 @@ export function CosmosStage({
             onEnterGalaxy={onEnterGalaxy}
             onAddGalaxy={onAddGalaxy}
           />
-        )}
-      </ZoomWarpLayer>
+        )
+      ) : (
+        <ZoomWarpLayer levelKey={levelKey} direction={warpDirection} origin={warpOrigin}>
+          {isGalaxyLevel ? (
+            <SystemCardGrid
+              galaxy={activeGalaxy}
+              systems={systems}
+              selectedSystemId={selectedSystemId}
+              starCountsBySystem={starCountsBySystem}
+              linkCountsBySystem={linkCountsBySystem}
+              revisionsBySystem={revisionsBySystem}
+              canEdit={canEdit}
+              onSelectSystem={onSelectSystem}
+              onEnterSystem={onEnterSystem}
+              onAddSystem={onAddSystem}
+              onZoomOutToUniverse={onZoomOutToUniverse}
+            />
+          ) : (
+            <GalaxyCardGrid
+              galaxies={galaxies}
+              systems={systems}
+              selectedGalaxyId={selectedGalaxyId}
+              starCountsByGalaxy={starCountsByGalaxy}
+              starCountsBySystem={starCountsBySystem}
+              canEdit={canEdit}
+              onSelectGalaxy={onSelectGalaxy}
+              onEnterGalaxy={onEnterGalaxy}
+              onAddGalaxy={onAddGalaxy}
+            />
+          )}
+        </ZoomWarpLayer>
+      )}
 
       {overlayChildren}
     </div>

@@ -35,6 +35,17 @@ import {
 } from "./session-state.js";
 
 const LEVEL_RANK = { entry: 0, universe: 1, galaxy: 2, system: 3 };
+const WARP_LEAVE_IN_MS = 190;
+const WARP_LEAVE_OUT_MS = 180;
+const WARP_ENTER_MS = 260;
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== "undefined"
+    && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function createInitialState(seedRecord) {
   return createWorkspaceState({
@@ -185,7 +196,9 @@ export function App() {
   const [mobileSheet, setMobileSheet] = useState("peek");
 
   const [selection, setSelection] = useState({ type: null, id: null });
-  const [warp, setWarp] = useState({ direction: null, origin: null });
+  const [warp, setWarp] = useState({ phase: "idle", direction: null, origin: null });
+  const warpLeaveTimerRef = useRef(null);
+  const warpEnterTimerRef = useRef(null);
   const [fitViewSignal, setFitViewSignal] = useState(0);
   const [connectRequest, setConnectRequest] = useState(null);
   const [conflictState, setConflictState] = useState(null);
@@ -319,17 +332,65 @@ export function App() {
     syncWindowHash(state.navigation);
   }, [sessionBootDone, state.navigation]);
 
+  const clearWarpTimers = useCallback(() => {
+    if (warpLeaveTimerRef.current) {
+      window.clearTimeout(warpLeaveTimerRef.current);
+      warpLeaveTimerRef.current = null;
+    }
+    if (warpEnterTimerRef.current) {
+      window.clearTimeout(warpEnterTimerRef.current);
+      warpEnterTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearWarpTimers, [clearWarpTimers]);
+
+  const triggerWarpEnter = useCallback((direction) => {
+    clearWarpTimers();
+    if (prefersReducedMotion()) {
+      setWarp({ phase: "idle", direction: null, origin: null });
+      return;
+    }
+    setWarp({ phase: "enter", direction, origin: null });
+    warpEnterTimerRef.current = window.setTimeout(() => {
+      warpEnterTimerRef.current = null;
+      setWarp({ phase: "idle", direction: null, origin: null });
+    }, WARP_ENTER_MS);
+  }, [clearWarpTimers]);
+
+  const runWarpTransition = useCallback((direction, origin, commit) => {
+    clearWarpTimers();
+    if (prefersReducedMotion()) {
+      commit();
+      setWarp({ phase: "idle", direction: null, origin: null });
+      return;
+    }
+    setWarp({ phase: "leave", direction, origin });
+    const leaveMs = direction === "in" ? WARP_LEAVE_IN_MS : WARP_LEAVE_OUT_MS;
+    warpLeaveTimerRef.current = window.setTimeout(() => {
+      warpLeaveTimerRef.current = null;
+      commit();
+      setWarp({ phase: "enter", direction, origin: null });
+      warpEnterTimerRef.current = window.setTimeout(() => {
+        warpEnterTimerRef.current = null;
+        setWarp({ phase: "idle", direction: null, origin: null });
+      }, WARP_ENTER_MS);
+    }, leaveMs);
+  }, [clearWarpTimers]);
+
   useEffect(() => {
     return subscribeNavigationHash(hierarchy, (nextNavigation) => {
       const prevRank = LEVEL_RANK[stateRef.current.navigation.screen] ?? 0;
       const nextRank = LEVEL_RANK[nextNavigation.screen] ?? 0;
-      if (nextRank !== prevRank) {
-        setWarp({ direction: nextRank > prevRank ? "in" : "out", origin: null });
-      }
       if (nextNavigation.screen === "entry") {
+        clearWarpTimers();
+        setWarp({ phase: "idle", direction: null, origin: null });
         if (stateRef.current.navigation.screen === "entry") return;
         wipeToEntryWorkspace({ keepResumableSession: stateRef.current.mode !== "sandbox" });
         return;
+      }
+      if (nextRank !== prevRank) {
+        triggerWarpEnter(nextRank > prevRank ? "in" : "out");
       }
       dispatch({ type: "navigate", destination: { type: "enter" } });
       if (nextNavigation.galaxyId) {
@@ -339,7 +400,7 @@ export function App() {
         dispatch({ type: "navigate", destination: { type: "open-system", id: nextNavigation.systemId } });
       }
     });
-  }, [hierarchy, wipeToEntryWorkspace]);
+  }, [clearWarpTimers, hierarchy, triggerWarpEnter, wipeToEntryWorkspace]);
 
   // Real GET /api/health check (respects Lab preset when switched away from Live).
   const healthAbortRef = useRef(null);
@@ -611,48 +672,73 @@ export function App() {
   }, [saveTick, persistSystemGraph]);
 
   const navigateLevel = useCallback(({ level, galaxyId, systemId, starId, origin = null }) => {
-    const prevRank = LEVEL_RANK[stateRef.current.navigation.screen] ?? 0;
+    const currentNav = stateRef.current.navigation;
+    const prevRank = LEVEL_RANK[currentNav.screen] ?? 0;
     const nextRank = LEVEL_RANK[level] ?? 0;
-    if (level !== stateRef.current.navigation.screen) {
-      setWarp({ direction: nextRank >= prevRank ? "in" : "out", origin });
-    }
 
     if (level === "entry") {
-      if (stateRef.current.navigation.screen !== "entry") {
+      clearWarpTimers();
+      setWarp({ phase: "idle", direction: null, origin: null });
+      if (currentNav.screen !== "entry") {
         wipeToEntryWorkspace({ keepResumableSession: stateRef.current.mode !== "sandbox" });
       }
       setSelection({ type: null, id: null });
       return;
     }
 
-    dispatch({ type: "navigate", destination: { type: "enter" } });
-    if ((level === "galaxy" || level === "system") && galaxyId) {
-      dispatch({ type: "navigate", destination: { type: "open-galaxy", id: galaxyId } });
-    }
-    if (level === "system" && systemId) {
-      dispatch({ type: "navigate", destination: { type: "open-system", id: systemId } });
+    const commit = () => {
+      dispatch({ type: "navigate", destination: { type: "enter" } });
+      if ((level === "galaxy" || level === "system") && galaxyId) {
+        dispatch({ type: "navigate", destination: { type: "open-galaxy", id: galaxyId } });
+      }
+      if (level === "system" && systemId) {
+        dispatch({ type: "navigate", destination: { type: "open-system", id: systemId } });
+      }
+
+      if (starId) {
+        setSelection({ type: "star", id: starId });
+      } else if (level === "galaxy" && systemId) {
+        setSelection({ type: "system", id: systemId });
+      } else if (level === "universe" && galaxyId) {
+        setSelection({ type: "galaxy", id: galaxyId });
+      } else {
+        setSelection({ type: null, id: null });
+      }
+    };
+
+    const viewChanged = (
+      level !== currentNav.screen
+      || (level === "galaxy" && galaxyId && galaxyId !== currentNav.galaxyId)
+      || (level === "system" && systemId && systemId !== currentNav.systemId)
+    );
+
+    if (currentNav.screen === "entry") {
+      commit();
+      triggerWarpEnter("in");
+      return;
     }
 
-    if (starId) {
-      setSelection({ type: "star", id: starId });
-    } else if (level === "galaxy" && systemId) {
-      setSelection({ type: "system", id: systemId });
-    } else if (level === "universe" && galaxyId) {
-      setSelection({ type: "galaxy", id: galaxyId });
-    } else {
-      setSelection({ type: null, id: null });
+    if (viewChanged) {
+      const direction = nextRank < prevRank ? "out" : "in";
+      runWarpTransition(direction, origin, commit);
+      return;
     }
-  }, [wipeToEntryWorkspace]);
+
+    commit();
+  }, [clearWarpTimers, runWarpTransition, triggerWarpEnter, wipeToEntryWorkspace]);
 
   const handleBack = useCallback(() => {
-    setWarp({ direction: "out", origin: null });
     if (stateRef.current.navigation.screen === "universe") {
+      clearWarpTimers();
+      setWarp({ phase: "idle", direction: null, origin: null });
       wipeToEntryWorkspace({ keepResumableSession: stateRef.current.mode !== "sandbox" });
       return;
     }
-    setSelection({ type: null, id: null });
-    dispatch({ type: "navigate", destination: { type: "back" } });
-  }, [wipeToEntryWorkspace]);
+    runWarpTransition("out", null, () => {
+      setSelection({ type: null, id: null });
+      dispatch({ type: "navigate", destination: { type: "back" } });
+    });
+  }, [clearWarpTimers, runWarpTransition, wipeToEntryWorkspace]);
 
   const handleGoEntry = useCallback(async () => {
     const wasPrivate = stateRef.current.mode !== "sandbox";
@@ -689,11 +775,11 @@ export function App() {
       },
     });
     setSelection({ type: "galaxy", id: freshSeed.galaxies[0]?.id ?? null });
-    setWarp({ direction: "in", origin: null });
+    triggerWarpEnter("in");
     setRuntimeNotice(null);
     setSessionBootDone(true);
     notify("Entered local sandbox. Edits reset when you refresh.", "ok");
-  }, [notify, resetSaveState]);
+  }, [notify, resetSaveState, triggerWarpEnter]);
 
   const loadAuthorizedUniverse = useCallback(async (
     sessionResult,
@@ -742,10 +828,10 @@ export function App() {
         ? { type: "galaxy", id: uni.galaxies[0]?.id ?? null }
         : { type: null, id: null },
     );
-    setWarp({ direction: "in", origin: null });
+    triggerWarpEnter("in");
     setRuntimeNotice(null);
     setSessionBootDone(true);
-  }, [api, resetSaveState]);
+  }, [api, resetSaveState, triggerWarpEnter]);
 
   // Session-first deep-link boot so `#/u/...` is never clobbered before checking the cookie.
   useEffect(() => {
@@ -1446,88 +1532,103 @@ export function App() {
                 onAddEntity={(kind) => setCreateDialog({ open: true, kind })}
               />
 
-              {canvasLevel === "system" && activeSystem ? (
-                <CanvasPrototype
-                  key={`${activeSystem.id}:${state.mode}`}
-                  graph={activeGraph}
-                  dispatchGraph={handleDispatchGraph}
-                  system={activeSystem}
-                  navigationContext={{ universe, galaxy: activeGalaxy }}
-                  canEdit={canEdit}
-                  minimalChrome
-                  selectedStar={selection.type === "star" ? selection.id : null}
-                  onSelectStar={(id) => {
-                    setSelection({ type: "star", id });
-                    if (isMobileLayout) setMobileSheet("peek");
+              <div className="canvas-warp-host">
+                <div
+                  className={
+                    warp.phase === "leave"
+                      ? `canvas-warp-layer ${warp.direction === "out" ? "warp-leave-out" : "warp-leave-in"}`
+                      : warp.phase === "enter"
+                        ? `canvas-warp-layer ${warp.direction === "out" ? "warp-enter-out" : "warp-enter-in"}`
+                        : "canvas-warp-layer"
+                  }
+                  style={{
+                    "--warp-ox": typeof warp.origin?.xPct === "number" ? `${warp.origin.xPct.toFixed(1)}%` : "50%",
+                    "--warp-oy": typeof warp.origin?.yPct === "number" ? `${warp.origin.yPct.toFixed(1)}%` : "50%",
                   }}
-                  selectedEdge={selection.type === "edge" ? selection.id : null}
-                  onSelectEdge={(id) => {
-                    setSelection({ type: "edge", id });
-                    if (isMobileLayout) setMobileSheet("peek");
-                  }}
-                  onClearSelection={() => setSelection({ type: null, id: null })}
-                  onAddStar={handleAddStarAt}
-                  onRenameStar={handleRenameStar}
-                  onRemoveStar={handleDeleteStar}
-                  onInspectEntity={(type, id) => {
-                    setSelection({ type, id });
-                    if (isMobileLayout) setMobileSheet("full");
-                    else setInspectorOpen(true);
-                  }}
-                  getStarColor={(id) => getStarColor(state, id)}
-                  showInspectInToolbar={showInspectInToolbar}
-                  hideLevelHint={activeBackendState !== "ready"}
-                  openEdgeCardOnSelect={!inspectorOpen || isMobileLayout}
-                  onMoveCommit={handleMoveCommit}
-                  onZoomOut={handleBack}
-                  zoomOutLabel={activeGalaxy?.name ?? "galaxy"}
-                  fitViewSignal={fitViewSignal}
-                  connectRequest={connectRequest}
-                  overlayChildren={stateOverlayNode}
-                />
-              ) : (
-                <CosmosStage
-                  canvasLevel={canvasLevel}
-                  universe={universe}
-                  galaxies={galaxies}
-                  activeGalaxy={activeGalaxy}
-                  systems={activeGalaxySystems}
-                  selectedGalaxyId={selection.type === "galaxy" ? selection.id : null}
-                  selectedSystemId={selection.type === "system" ? selection.id : null}
-                  starCountsByGalaxy={cosmosMetrics.starCountsByGalaxy}
-                  starCountsBySystem={cosmosMetrics.starCountsBySystem}
-                  linkCountsBySystem={cosmosMetrics.linkCountsBySystem}
-                  revisionsBySystem={cosmosMetrics.revisionsBySystem}
-                  warpDirection={warp.direction}
-                  warpOrigin={warp.origin}
-                  canEdit={canEdit}
-                  hideLevelHint={activeBackendState !== "ready"}
-                  onSelectGalaxy={(galaxyId) => {
-                    setSelection({ type: "galaxy", id: galaxyId });
-                    if (isMobileLayout) setMobileSheet("peek");
-                  }}
-                  onEnterGalaxy={(galaxyId, origin) => {
-                    navigateLevel({ level: "galaxy", galaxyId, origin });
-                  }}
-                  onAddGalaxy={() => setCreateDialog({ open: true, kind: "galaxy" })}
-                  onSelectSystem={(systemId) => {
-                    setSelection({ type: "system", id: systemId });
-                    if (isMobileLayout) setMobileSheet("peek");
-                  }}
-                  onEnterSystem={(systemId, origin) => {
-                    navigateLevel({
-                      level: "system",
-                      galaxyId: activeGalaxy?.id,
-                      systemId,
-                      origin,
-                    });
-                  }}
-                  onAddSystem={() => setCreateDialog({ open: true, kind: "system" })}
-                  onZoomOutToUniverse={() => navigateLevel({ level: "universe" })}
-                  onClearSelection={() => setSelection({ type: null, id: null })}
-                  overlayChildren={stateOverlayNode}
-                />
-              )}
+                >
+                  {canvasLevel === "system" && activeSystem ? (
+                    <CanvasPrototype
+                      key={`${activeSystem.id}:${state.mode}`}
+                      graph={activeGraph}
+                      dispatchGraph={handleDispatchGraph}
+                      system={activeSystem}
+                      navigationContext={{ universe, galaxy: activeGalaxy }}
+                      canEdit={canEdit}
+                      minimalChrome
+                      selectedStar={selection.type === "star" ? selection.id : null}
+                      onSelectStar={(id) => {
+                        setSelection({ type: "star", id });
+                        if (isMobileLayout) setMobileSheet("peek");
+                      }}
+                      selectedEdge={selection.type === "edge" ? selection.id : null}
+                      onSelectEdge={(id) => {
+                        setSelection({ type: "edge", id });
+                        if (isMobileLayout) setMobileSheet("peek");
+                      }}
+                      onClearSelection={() => setSelection({ type: null, id: null })}
+                      onAddStar={handleAddStarAt}
+                      onRenameStar={handleRenameStar}
+                      onRemoveStar={handleDeleteStar}
+                      onInspectEntity={(type, id) => {
+                        setSelection({ type, id });
+                        if (isMobileLayout) setMobileSheet("full");
+                        else setInspectorOpen(true);
+                      }}
+                      getStarColor={(id) => getStarColor(state, id)}
+                      showInspectInToolbar={showInspectInToolbar}
+                      hideLevelHint={activeBackendState !== "ready"}
+                      openEdgeCardOnSelect={!inspectorOpen || isMobileLayout}
+                      onMoveCommit={handleMoveCommit}
+                      onZoomOut={handleBack}
+                      zoomOutLabel={activeGalaxy?.name ?? "galaxy"}
+                      fitViewSignal={fitViewSignal}
+                      connectRequest={connectRequest}
+                      overlayChildren={stateOverlayNode}
+                    />
+                  ) : (
+                    <CosmosStage
+                      canvasLevel={canvasLevel}
+                      universe={universe}
+                      galaxies={galaxies}
+                      activeGalaxy={activeGalaxy}
+                      systems={activeGalaxySystems}
+                      selectedGalaxyId={selection.type === "galaxy" ? selection.id : null}
+                      selectedSystemId={selection.type === "system" ? selection.id : null}
+                      starCountsByGalaxy={cosmosMetrics.starCountsByGalaxy}
+                      starCountsBySystem={cosmosMetrics.starCountsBySystem}
+                      linkCountsBySystem={cosmosMetrics.linkCountsBySystem}
+                      revisionsBySystem={cosmosMetrics.revisionsBySystem}
+                      disableInnerWarp
+                      canEdit={canEdit}
+                      hideLevelHint={activeBackendState !== "ready"}
+                      onSelectGalaxy={(galaxyId) => {
+                        setSelection({ type: "galaxy", id: galaxyId });
+                        if (isMobileLayout) setMobileSheet("peek");
+                      }}
+                      onEnterGalaxy={(galaxyId, origin) => {
+                        navigateLevel({ level: "galaxy", galaxyId, origin });
+                      }}
+                      onAddGalaxy={() => setCreateDialog({ open: true, kind: "galaxy" })}
+                      onSelectSystem={(systemId) => {
+                        setSelection({ type: "system", id: systemId });
+                        if (isMobileLayout) setMobileSheet("peek");
+                      }}
+                      onEnterSystem={(systemId, origin) => {
+                        navigateLevel({
+                          level: "system",
+                          galaxyId: activeGalaxy?.id,
+                          systemId,
+                          origin,
+                        });
+                      }}
+                      onAddSystem={() => setCreateDialog({ open: true, kind: "system" })}
+                      onZoomOutToUniverse={() => navigateLevel({ level: "universe" })}
+                      onClearSelection={() => setSelection({ type: null, id: null })}
+                      overlayChildren={stateOverlayNode}
+                    />
+                  )}
+                </div>
+              </div>
 
               <InspectorRail
                 open={inspectorOpen}
