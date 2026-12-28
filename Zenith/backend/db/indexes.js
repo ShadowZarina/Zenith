@@ -1,6 +1,29 @@
 import { ConfigurationError, readConfig } from "../config.js";
+import { ApiError } from "../contracts/errors.js";
 import { collections } from "../contracts/model.js";
 import { createDatabaseConnection } from "./client.js";
+
+// Index creation stays an explicit operator action. A missing or incompatible
+// unique index would make idempotent creation and session lookup unsafe.
+export async function requireProductIndexes(database) {
+  let indexes;
+  try {
+    indexes = await database.collection(collections.universes).listIndexes().toArray();
+  } catch {
+    throw new ApiError("DATABASE_UNAVAILABLE");
+  }
+  const hasUnique = (field) => indexes.some((index) =>
+    index.unique === true && index.key[field] === 1 && Object.keys(index.key).length === 1
+    && !index.sparse && !index.partialFilterExpression && index.expireAfterSeconds === undefined);
+  const tokens = indexes.find((index) => index.name === "unique_universe_session_token");
+  if (!hasUnique("roomCode") || !hasUnique("creationAttemptId")
+    || tokens?.unique !== true || tokens.key["sessions.tokenVerifier"] !== 1
+    || Object.keys(tokens.key).length !== 1
+    || tokens.partialFilterExpression?.["sessions.tokenVerifier"]?.$exists !== true
+    || indexes.some((index) => index.expireAfterSeconds !== undefined)) {
+    throw new ApiError("DATABASE_UNAVAILABLE");
+  }
+}
 
 export async function initializeIndexes(database) {
   const universes = database.collection(collections.universes);

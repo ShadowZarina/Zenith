@@ -24,6 +24,22 @@ export function assertUniverseAggregate(record) {
   }
   const galaxyIds = recordIds(record.galaxies, "galaxies");
   recordIds(record.systems, "systems");
+  if (Array.isArray(record.sessions) && record.sessions.length > limits.sessions) {
+    console.warn(JSON.stringify({
+      event: "session.limit_rejected",
+      universeId: record._id,
+      role: null,
+      field: "sessions",
+      activeCount: record.sessions.length,
+      limit: limits.sessions,
+      prunedCount: 0,
+    }));
+    throw new ApiError("UNIVERSE_LIMIT", {
+      field: "sessions",
+      limit: limits.sessions,
+      reason: "session_limit_reached",
+    });
+  }
   recordIds(record.sessions, "sessions");
 
   const defaults = new Set();
@@ -33,6 +49,14 @@ export function assertUniverseAggregate(record) {
   for (const system of record.systems) {
     if (system.universeId !== record._id || !galaxyIds.has(system.galaxyId) || !isRevision(system.revision)
       || typeof system.isDefault !== "boolean" || !Array.isArray(system.stars) || !Array.isArray(system.connections)) {
+      throw new TypeError("Invalid star system in universe aggregate.");
+    }
+    if (system.starCount !== undefined
+      && (!Number.isSafeInteger(system.starCount) || system.starCount !== system.stars.length)) {
+      throw new TypeError("Invalid star system in universe aggregate.");
+    }
+    if (system.connectionCount !== undefined
+      && (!Number.isSafeInteger(system.connectionCount) || system.connectionCount !== system.connections.length)) {
       throw new TypeError("Invalid star system in universe aggregate.");
     }
     if (system.isDefault) {
@@ -56,7 +80,20 @@ export function assertUniverseAggregate(record) {
     if (session.role === roles.viewer) viewerCount++;
   }
   if (viewerCount > limits.viewerSessions) {
-    throw new ApiError("UNIVERSE_LIMIT", { field: "viewerSessions", limit: limits.viewerSessions });
+    console.warn(JSON.stringify({
+      event: "session.limit_rejected",
+      universeId: record._id,
+      role: roles.viewer,
+      field: "viewerSessions",
+      activeCount: viewerCount,
+      limit: limits.viewerSessions,
+      prunedCount: 0,
+    }));
+    throw new ApiError("UNIVERSE_LIMIT", {
+      field: "viewerSessions",
+      limit: limits.viewerSessions,
+      reason: "viewer_limit_reached",
+    });
   }
 
   if (record.state === universeStates.deleting) {
@@ -76,6 +113,18 @@ export function assertUniverseAggregate(record) {
   if (BSON.calculateObjectSize(metadata) > MAX_UNIVERSE_METADATA_BYTES) {
     throw new ApiError("UNIVERSE_LIMIT", { field: "metadata", limit: MAX_UNIVERSE_METADATA_BYTES });
   }
+}
+
+export function measureSystemGraphBudget(universe, currentSystem, updatedSystem) {
+  const oldSysBytes = BSON.calculateObjectSize(currentSystem);
+  const newSysBytes = BSON.calculateObjectSize(updatedSystem);
+  const currentContentBytes = BSON.calculateObjectSize({
+    galaxies: universe.galaxies,
+    systems: universe.systems,
+  });
+  // Replacing an array element in place keeps its BSON index framing unchanged.
+  const nextContentBytes = currentContentBytes + (newSysBytes - oldSysBytes);
+  return { oldSysBytes, newSysBytes, nextContentBytes };
 }
 
 export async function insertUniverse(database, record) {
@@ -108,6 +157,76 @@ export async function commitUniverseMutation(database, current, candidate, now =
     _id: current._id, schemaVersion: UNIVERSE_SCHEMA_VERSION, state: universeStates.active, writeFence: current.writeFence,
   }, next, { upsert: false });
   return result.matchedCount === 1 ? next : null;
+}
+
+// Targeted single-system update avoids rewriting the entire universe aggregate
+// and avoids spurious conflicts from unrelated joins, logouts, or other systems.
+// Still increments writeFence so concurrent full-document replaceOne mutations
+// detect the graph write and retry instead of clobbering it.
+export async function commitSystemGraphUpdate(
+  database,
+  { universeId, session, systemId, expectedRevision, stars, connections, expectedWriteFence, now = new Date() },
+) {
+  if (!isDomainId(universeId) || !isDomainId(systemId) || !isRevision(expectedRevision)
+    || expectedRevision === Number.MAX_SAFE_INTEGER
+    || !Array.isArray(stars) || !Array.isArray(connections)) {
+    throw new TypeError("Invalid system graph update.");
+  }
+  if (!session || !isDomainId(session._id) || session.universeId !== universeId
+    || session.role !== roles.owner
+    || typeof session.tokenVerifier !== "string" || !/^[a-f0-9]{64}$/.test(session.tokenVerifier)
+    || !Number.isSafeInteger(session.credentialVersion) || session.credentialVersion < 1) {
+    throw new TypeError("Expected an authorized owner session.");
+  }
+  if (expectedWriteFence !== undefined && (!isRevision(expectedWriteFence) || expectedWriteFence === Number.MAX_SAFE_INTEGER)) {
+    throw new TypeError("Invalid write fence.");
+  }
+
+  const filter = {
+    _id: universeId,
+    schemaVersion: UNIVERSE_SCHEMA_VERSION,
+    state: universeStates.active,
+    writeFence: expectedWriteFence === undefined ? { $lt: Number.MAX_SAFE_INTEGER } : expectedWriteFence,
+    "credentials.owner.version": session.credentialVersion,
+    sessions: {
+      $elemMatch: {
+        _id: session._id,
+        tokenVerifier: session.tokenVerifier,
+        role: roles.owner,
+        credentialVersion: session.credentialVersion,
+        revokedAt: null,
+        expiresAt: { $gt: now },
+      },
+    },
+    systems: {
+      $elemMatch: {
+        _id: systemId,
+        universeId,
+        revision: expectedRevision,
+      },
+    },
+  };
+
+  const result = await database.collection(collections.universes).updateOne(
+    filter,
+    {
+      $set: {
+        "systems.$[sys].stars": stars,
+        "systems.$[sys].connections": connections,
+        "systems.$[sys].starCount": stars.length,
+        "systems.$[sys].connectionCount": connections.length,
+        "systems.$[sys].revision": expectedRevision + 1,
+        "systems.$[sys].updatedAt": now,
+        updatedAt: now,
+      },
+      $inc: { writeFence: 1 },
+    },
+    {
+      arrayFilters: [{ "sys._id": systemId, "sys.universeId": universeId, "sys.revision": expectedRevision }],
+      upsert: false,
+    },
+  );
+  return result.matchedCount === 1;
 }
 
 export async function completeUniverseDeletion(database, universeId) {
