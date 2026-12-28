@@ -1,46 +1,448 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css" layer(base);
+@import "./styles/atelier.css";
 
-/* Neutral dark placeholders. The final palette remains a design decision. */
+/* =========================================================================
+   ZENITH — "QUIET SPATIAL ATELIER"
+   Locked design tokens, Tailwind v4 theme aliases, base resets, keyframes,
+   and React Flow canvas integration rules.
+   Fonts are self-hosted via @fontsource-variable/* (no external CDN).
+   ========================================================================= */
+
+@theme {
+  --font-serif: "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-stage: #101219;
+  --color-canvas: #161822;
+  --color-canvas-end: #1b1d29;
+  --color-recessed: #12141c;
+  --color-elevated: #1c1f2b;
+  --color-surface: #202331;
+  --color-surface-2: #272b3b;
+  --color-surface-3: #303548;
+
+  --color-ink-primary: #eceef6;
+  --color-ink-secondary: #c5c9d9;
+  --color-ink-muted: #adb2c4;
+  --color-ink-caption: #969cb2;
+
+  --color-iris: #b9b0e4;
+  --color-iris-ink: #141520;
+  --color-aurora: #7cc0b5;
+  --color-nexus: #c96b7c;
+  --color-sky-accent: #9ac0ec;
+  --color-sage: #9fcbb8;
+  --color-rose-accent: #df9da8;
+  --color-amber-accent: #dfc49e;
+  --color-warm: #e4d4b7;
+
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-inner: 7px;
+  --radius-sm: 8px;
+  --radius-xs: 6px;
+  --radius-kbd: 5px;
+  --radius-pill: 999px;
+}
+
 :root {
   color-scheme: dark;
-  --surface-canvas: #101010;
-  --surface-panel: #1d1d1d;
-  --surface-control: #282828;
-  --surface-hover: #363636;
-  --text-primary: #f0f0f0;
-  --text-muted: #bcbcbc;
-  --border: #767676;
-  --link: #bcbcbc;
-  --link-selected: #ffffff;
+
+  /* Twilight charcoal surfaces (cool slate-indigo undertone, never pitch black) */
+  --bg-stage: #101219;
+  --bg-canvas: #161822;
+  --bg-canvas-end: #1b1d29;
+  --bg-recessed: #12141c;
+  --bg-elevated: #1c1f2b;
+  --bg-surface: #202331;
+  --bg-surface-2: #272b3b;
+  --bg-surface-3: #303548;
+
+  /* Cool silver-mist 1px hairlines */
+  --border-subtle: rgba(218, 224, 240, 0.08);
+  --border-default: rgba(218, 224, 240, 0.13);
+  --border-strong: rgba(218, 224, 240, 0.23);
+
+  /* Inks (WCAG AA >= 4.5:1 on twilight charcoal surfaces) */
+  --ink-primary: #eceef6;
+  --ink-secondary: #c5c9d9;
+  --ink-muted: #adb2c4;
+  --ink-caption: #969cb2;
+
+  /* Cosmic mystique accents — astral blue & muted twilight iris lead; champagne stays rare */
+  --accent-iris: #b9b0e4;
+  --accent-iris-ink: #141520;
+  --accent-iris-dim: rgba(185, 176, 228, 0.13);
+  --accent-iris-line: rgba(185, 176, 228, 0.38);
+
+  /* Mock compatibility alias */
+  --accent-gold: #cfc4f0;
+  --accent-gold-ink: #141520;
+  --accent-gold-dim: rgba(185, 176, 228, 0.13);
+  --accent-gold-line: rgba(185, 176, 228, 0.38);
+
+  --accent-warm: #e4d4b7;
+
+  --accent-sky: #9ac0ec;
+  --accent-sky-dim: rgba(154, 192, 236, 0.13);
+  --accent-sky-line: rgba(154, 192, 236, 0.36);
+
+  --accent-sage: #9fcbb8;
+  --accent-sage-dim: rgba(159, 203, 184, 0.12);
+  --accent-sage-line: rgba(159, 203, 184, 0.34);
+
+  --accent-rose: #df9da8;
+  --accent-rose-dim: rgba(223, 157, 168, 0.13);
+  --accent-rose-line: rgba(223, 157, 168, 0.36);
+
+  /* Signature Zenith mystique threads: Boreal Aurora + Scarlet Nexus */
+  --accent-aurora: #7cc0b5;
+  --accent-aurora-dim: rgba(124, 192, 181, 0.12);
+  --accent-aurora-line: rgba(124, 192, 181, 0.38);
+
+  --accent-nexus: #c96b7c;
+  --accent-nexus-dim: rgba(201, 107, 124, 0.13);
+  --accent-nexus-line: rgba(201, 107, 124, 0.42);
+
+  --accent-amber: #dfc49e;
+  --accent-amber-dim: rgba(223, 196, 158, 0.12);
+  --accent-amber-line: rgba(223, 196, 158, 0.36);
+
+  /* Legacy variable aliases for prototype continuity */
+  --surface-canvas: var(--bg-canvas);
+  --surface-panel: var(--bg-elevated);
+  --surface-control: var(--bg-surface);
+  --surface-hover: var(--bg-surface-2);
+  --text-primary: var(--ink-primary);
+  --text-muted: var(--ink-muted);
+  --border: var(--border-default);
+  --link: rgba(214, 222, 245, 0.28);
+  --link-selected: var(--accent-nexus);
+
+  /* Quiet depth */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.58), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  --bevel: 0 1px 0 rgba(239, 237, 232, 0.045) inset;
+
+  /* Layout */
+  --topbar-h: 48px;
+  --rail-w: 252px;
+  --inspector-w: 320px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layers */
+  --z-canvas: 1;
+  --z-canvas-ui: 12;
+  --z-toolbar: 20;
+  --z-rails: 30;
+  --z-header: 40;
+  --z-popover: 55;
+  --z-drawer: 65;
+  --z-dialog: 75;
+  --z-toast: 90;
 }
-html, body, #root { width: 100%; height: 100%; }
-body { margin: 0; color: var(--text-primary); background: var(--surface-canvas); font-family: system-ui, sans-serif; }
-button, input { font: inherit; color: inherit; }
-button { border: 1px solid var(--border); border-radius: 3px; padding: 3px 8px; background: var(--surface-control); cursor: pointer; }
-button:hover { background: var(--surface-hover); }
-button:focus-visible, input:focus-visible, .canvas:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 3px; }
-.prototype-shell { height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden; }
-.prototype-shell > header, .prototype-shell > footer, .prototype-shell > [aria-label="Canvas information"] { border-color: var(--border); background: var(--surface-panel); }
-.canvas { position: relative; min-width: 0; min-height: 0; background: var(--surface-canvas); }
-.canvas .react-flow {
-  --xy-background-color: var(--surface-canvas);
-  --xy-controls-button-background-color: var(--surface-control);
-  --xy-controls-button-background-color-hover: var(--surface-hover);
-  --xy-controls-button-color: var(--text-primary);
-  --xy-controls-button-color-hover: var(--text-primary);
-  --xy-controls-button-border-color: var(--border);
-  --xy-node-color: var(--text-primary);
-  background: var(--surface-canvas);
-  color: var(--text-primary);
+
+/* Base resets live inside @layer base so Tailwind v4 utilities are never clobbered */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-stage);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  button:disabled,
+  button[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Dual-ring focus-visible (iris outer + charcoal inner gap) */
+  :focus-visible {
+    outline: 2px solid var(--accent-iris);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--bg-canvas);
+  }
 }
-.star-node { box-sizing: border-box; width: 100%; height: 100%; border: 1px solid var(--border); background: var(--surface-panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-.star-node.is-selected { outline: 2px solid var(--text-primary); outline-offset: 2px; }
-.star-node.is-source { border-style: dashed; }
-.star-action { display: flex; align-items: center; min-height: 24px; font-size: 11px; color: var(--text-muted); }
-.star-node button { font-size: 12px; }
-.star-node .star-name { border: 0; padding: 0 4px; font-size: 14px; background: transparent; }
-.react-flow__handle { opacity: 0; pointer-events: none; }
+
+/* Typography & utility helpers */
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Tactile micro-feedback & space-travel keyframes */
+@keyframes gentle-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-5px);
+  }
+  38% {
+    transform: translateX(5px);
+  }
+  58% {
+    transform: translateX(-3px);
+  }
+  78% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes one-shot-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes join-confirm {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes warp-out-in {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes warp-in-from-far {
+  from {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes warp-out-back {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+}
+
+@keyframes warp-in-from-near {
+  from {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.is-shaking {
+  animation: gentle-shake 320ms var(--ease-out);
+}
+
+.is-join-confirmed {
+  animation: join-confirm 380ms var(--ease-out);
+}
+
+.ripple-ring {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent-iris);
+  pointer-events: none;
+  animation: one-shot-ripple 620ms var(--ease-out) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* =========================================================================
+   REACT FLOW PRESERVATION & QUIET SPATIAL ATELIER INTEGRATION
+   ========================================================================= */
+.canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+}
+
+.canvas .react-flow,
+.canvas-wrap .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: rgba(214, 224, 248, 0.085);
+  --xy-node-color: var(--ink-primary);
+  --xy-node-border-default: none;
+  --xy-node-boxshadow-hover-default: none;
+  --xy-node-boxshadow-selected-default: none;
+  --xy-edge-stroke-default: rgba(214, 222, 245, 0.22);
+  --xy-edge-stroke-selected-default: var(--accent-nexus);
+  --xy-edge-stroke-width-default: 1.25;
+  --xy-controls-button-background-color: var(--bg-surface);
+  --xy-controls-button-background-color-hover: var(--bg-surface-2);
+  --xy-controls-button-color: var(--ink-secondary);
+  --xy-controls-button-color-hover: var(--ink-primary);
+  --xy-controls-button-border-color: var(--border-default);
+  background: transparent;
+  color: var(--ink-primary);
+}
+
+.react-flow__pane {
+  cursor: inherit;
+}
+
+/* Star node wrapper matches 144×80 flow node box; sprite sits dead-center at 50%/50% */
+.react-flow__node-star {
+  width: 144px;
+  height: 80px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Suppress React Flow's default node outline so only the 52×52 .star-sprite carries focus/selection */
+.react-flow__node:focus,
+.react-flow__node:focus-visible,
+.react-flow__node.selected,
+.react-flow__node.selectable:focus,
+.react-flow__node.selectable:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.react-flow__node-star:focus-visible .star-sprite {
+  outline: 2px solid var(--accent-iris);
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 3px var(--bg-canvas),
+    0 0 0 7px rgba(185, 176, 228, 0.16),
+    0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+.react-flow__node-toolbar {
+  z-index: var(--z-toolbar);
+}
+
+.react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Non-interactive, zero-size anchors give both handle types the exact same center. */
 .react-flow__handle.star-center-handle {
   left: 50%;
@@ -54,21 +456,116 @@ button:focus-visible, input:focus-visible, .canvas:focus-visible { outline: 2px 
   border: 0;
   transform: none;
 }
-/* Keep edge geometry visible even when CSS resets affect SVG elements. */
-.canvas .react-flow__edges svg { overflow: visible; }
-.connection-edge { color: var(--link); }
-.connection-edge.is-selected { color: var(--link-selected); }
-.edge-delete { width: 28px; height: 28px; padding: 0; opacity: 0; pointer-events: none; }
-.connection-edge:hover .edge-delete, .connection-edge.is-selected .edge-delete,
-.edge-delete:focus-visible { opacity: 1; pointer-events: all; }
-.edge-text { font-size: 12px; fill: currentColor; paint-order: stroke; stroke: var(--surface-canvas); stroke-width: 4px; pointer-events: none; }
-.edge-card { width: min(300px, calc(100vw - 32px)); max-height: calc(100dvh - 180px); overflow-y: auto; border: 1px solid var(--border); background: var(--surface-panel); color: var(--text-primary); padding: 12px; font-size: 13px; pointer-events: auto; }
-.edge-card > p { margin-bottom: 12px; overflow-wrap: anywhere; }
-.edge-card label { display: block; margin-bottom: 4px; }
-.edge-card .field-label { margin-top: 12px; }
-.edge-card .field-hint { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
-.edge-card input { width: 100%; border: 1px solid var(--border); padding: 6px; background: var(--surface-canvas); }
-.edge-card input::placeholder { color: var(--text-muted); }
-.edge-menu { position: absolute; z-index: 40; border: 1px solid var(--border); background: var(--surface-panel); padding: 4px; }
-.connection-preview { position: absolute; z-index: 0; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.connection-preview line { stroke: var(--link); stroke-width: 2px; stroke-dasharray: 5 4; }
+
+/* Keep straight edge geometry visible even when CSS resets affect SVG elements. */
+.canvas .react-flow__edges svg,
+.canvas-wrap .react-flow__edges svg {
+  overflow: visible;
+}
+
+/* Legacy prototype edge classes styled to Quiet Spatial Atelier tokens */
+.connection-edge {
+  color: rgba(214, 222, 245, 0.28);
+}
+
+.connection-edge.is-selected {
+  color: var(--accent-nexus);
+}
+
+.edge-delete {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.connection-edge:hover .edge-delete,
+.connection-edge.is-selected .edge-delete,
+.edge-delete:focus-visible {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.edge-text {
+  font-size: 11px;
+  font-weight: 500;
+  fill: currentColor;
+  paint-order: stroke;
+  stroke: var(--bg-canvas);
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+.edge-card {
+  width: min(300px, calc(100vw - 32px));
+  max-height: calc(100dvh - 180px);
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  padding: 12px;
+  font-size: 13px;
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+}
+
+.edge-card > p {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+.edge-card label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.edge-card .field-label {
+  margin-top: 12px;
+}
+
+.edge-card .field-hint {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--ink-caption);
+}
+
+.edge-card input {
+  width: 100%;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  background: var(--bg-recessed);
+}
+
+.edge-card input::placeholder {
+  color: var(--ink-caption);
+}
+
+.edge-menu {
+  position: absolute;
+  z-index: var(--z-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  padding: 4px;
+}
+
+.connection-preview {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.connection-preview line {
+  stroke: var(--accent-aurora);
+  stroke-width: 1.5px;
+  stroke-dasharray: 5 5;
+}
