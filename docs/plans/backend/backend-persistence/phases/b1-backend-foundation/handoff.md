@@ -15,7 +15,7 @@ The engineering limits for review are 12 MiB per universe, including 128 KiB res
 
 ### Post-move connectivity
 
-On December 24, 2026 (Philippine time), the staging checkout at `~/zenith-staging.dcism.org/zenith` served public HTTPS health, the SSH tunnel on port 4300 and the temporary frontend proxy on port 3000. Each returned HTTP 200 with `{"data":{"status":"ready"}}`. The frontend root returned 200. The temporary frontend was stopped. See the [staging quickstart](../../DCISM-STAGING-QUICKSTART.md). These checks covered the previous deployed version.
+On December 24, 2026 (Philippine time), the staging checkout at `~/zenith-staging.dcism.org/zenith` served public HTTPS health, the SSH tunnel on port 4300 and the temporary frontend proxy on port 3000. Each returned HTTP 200 with `{"data":{"status":"ready"}}`. The frontend root returned 200. The temporary frontend was stopped. See the [staging quickstart](../../../../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md). These checks covered the previous deployed version.
 
 ### Standalone verification results
 
@@ -34,7 +34,7 @@ For a future local run after **“Human review approved; run verification.”**,
 bun --no-env-file scripts/workspace.js test:backend
 ```
 
-For a separately authorized integration rerun, follow the [test tunnel setup](../../DCISM-MONGODB-SETUP.md#2-connect-to-the-test-database-from-windows-completed) and use the dedicated test environment.
+For a separately authorized integration rerun, follow the [test tunnel setup](../../../../../setup-and-deployment/DCISM-MONGODB-SETUP.md#2-connect-to-the-test-database-from-windows-completed) and use the dedicated test environment.
 
 ```powershell
 bun --no-env-file --env-file=Zenith/backend/.env.b1-test scripts/workspace.js test:backend:integration
@@ -44,11 +44,11 @@ The local rerun needs only Bun and the installed dependencies. Before a staging 
 
 ## Historical B1 implementation and verification
 
-The original report below records the pre-redesign design and results. Historical `backend/` and `src/` references correspond to `Zenith/backend/` and `Zenith/frontend/src/` today. Use the current [contracts](contracts.md) and [workspace layout](../../repository-layout-handoff.md) for subsequent slices.
+The original report below records the pre-redesign design and results. Historical `backend/` and `src/` references correspond to `Zenith/backend/` and `Zenith/frontend/src/` today. Use the current [contracts](contracts.md) and [verification commands](#verification-commands) for subsequent slices.
 
 ### Original implementation context
 
-P0.1.1–P0.5.1 implementation and pure-state tests are present in the local working tree. The [P0 handoff](../p0-frontend-shell/handoff.md) records the actual frontend interfaces. Independent review, test execution, build and browser acceptance of P0 remain pending. The B1 backend foundation is now written. MongoDB connectivity and runtime behavior still require verification. The initial static sandbox retains its independent entry point.
+P0.1.1–P0.5.1 implementation and pure-state tests are present in the local working tree. The [P0 handoff](../../../../../prd/phases/p0-frontend-shell/handoff.md) records the actual frontend interfaces. Independent review, test execution, build and browser acceptance of P0 remain pending. The B1 backend foundation is now written. MongoDB connectivity and runtime behavior still require verification. The initial static sandbox retains its independent entry point.
 
 ## Agreed direction for B1
 
@@ -81,14 +81,14 @@ Follow the [B1 slice packet](slices.md) in dependency order. It defines the six 
 5. Index bootstrap and safely isolated test fixtures.
 6. Integration and handoff to B2, B3 and the later backend/frontend agents.
 
-The B1 shared contracts document is `docs/phases/b1-backend-foundation/contracts.md`. Specify the concrete lifecycle coordination rules for B3 deletion and B4 graph writes before dependent agents rely on them. Keep exact model/field/error choices in that document. Assign manifest/lockfile and shared backend entry-point changes to one integrator. Leave real routes for universe creation, sessions, recovery, graph saves and live subscriptions to their respective phases.
+The B1 shared contracts document is `docs/plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md`. Specify the concrete lifecycle coordination rules for B3 deletion and B4 graph writes before dependent agents rely on them. Keep exact model/field/error choices in that document. Assign manifest/lockfile and shared backend entry-point changes to one integrator. Leave real routes for universe creation, sessions, recovery, graph saves and live subscriptions to their respective phases.
 
 ## Read first
 
-- [P0 implementation handoff](../p0-frontend-shell/handoff.md) and actual source modules above.
-- [B1 slices](slices.md), [backend and persistence plan](../../backend-persistence/backend-persistence-plan.md), and [PRD architecture](../../prd/architecture.md).
-- [Roadmap](../../roadmap/roadmap.md), including the end-user testing checkpoints.
-- [DCISM deployment guide](../../DCISM-DEPLOYMENT.md), especially the proposed backend topology.
+- [P0 implementation handoff](../../../../../prd/phases/p0-frontend-shell/handoff.md) and actual source modules above.
+- [B1 slices](slices.md), [backend and persistence plan](../../backend-persistence-plan.md), and [PRD architecture](../../../../../prd/architecture.md).
+- [Roadmap](../../../../../prd/roadmap/roadmap.md), including the end-user testing checkpoints.
+- [DCISM deployment guide](../../../../../setup-and-deployment/DCISM-DEPLOYMENT.md), especially the proposed backend topology.
 - The repository's `AGENTS.md` and applicable project skills/workflows. Use official Bun and MongoDB documentation to check APIs and version requirements.
 
 ## Verification and review
@@ -192,7 +192,7 @@ The temporary build proves the original source and package dependencies can buil
 
 ### DCISM database and deployment follow-up
 
-- Department MongoDB guide and admin panel screenshots supplied by the user document the server-side connection format, SSH host/port, MongoDB option in the database panel, same-name database/user convention and automatic account prefix. See [MongoDB setup runbook](../../DCISM-MONGODB-SETUP.md) and [staging reset runbook](../../DCISM-STAGING-RESET.md).
+- Department MongoDB guide and admin panel screenshots supplied by the user document the server-side connection format, SSH host/port, MongoDB option in the database panel, same-name database/user convention and automatic account prefix. See [MongoDB setup runbook](../../../../../setup-and-deployment/DCISM-MONGODB-SETUP.md) and [staging reset runbook](../../../../../setup-and-deployment/DCISM-STAGING-RESET.md).
 - The exact staging name chosen uses the automatic account prefix plus `zenith_staging`, which satisfies the B1 deployment database-name guard. A DCISM test database will use the prefix plus `zenith_test_b1`. The existing `isTestDatabaseName()` currently rejects that prefixed test name. Correct that in the separate layout/configuration workstream with guard regression cases, while preserving independent test credentials, explicit test mode and strict separation from staging/production names.
 - No MongoDB environment variables were present in the current verification process. Credentials were not requested or accessed, and no database/SSH connection was attempted. The screenshots do not establish successful provisioning or connectivity. The user should create a separate empty test DB and confirm the server topology, version, index privileges and transaction support with the department. A standalone deployment blocks the planned cross-collection transactional write path.
 - At that earlier checkpoint, real MongoDB readiness, index/TTL and transaction integration, remote backend startup, HTTP/WS proxy checks and browser acceptance were pending. No commits, pushes or deployment were performed.
@@ -227,6 +227,6 @@ The operator moved the staging checkout to the private `$HOME/zenith-staging-rel
 | Unavailable-upstream behavior | Verified previously, HTTP 502 `API_UNAVAILABLE` |
 | Frontend proxy and regression tests / build | 22 passed (200 assertions, including three proxy tests); static build passed |
 
-The proxy tests, build and local HTTP smoke check used the committed frontend with the approved proxy source changes in a temporary workspace to exclude unrelated in-progress edits. The temporary dev server was stopped after verification. The operator's staging API and SSH tunnel remained open. See the [runbook](../../DCISM-MONGODB-SETUP.md#5-connect-the-local-frontend-to-the-staging-api) for commands. This establishes staged B1 connectivity and the local HTTP integration path. Hosted HTTPS proxy and persistent process supervision, product routes, live WebSocket upgrades, browser acceptance, and the standalone transaction design decision remain separate milestones.
+The proxy tests, build and local HTTP smoke check used the committed frontend with the approved proxy source changes in a temporary workspace to exclude unrelated in-progress edits. The temporary dev server was stopped after verification. The operator's staging API and SSH tunnel remained open. See the [runbook](../../../../../setup-and-deployment/DCISM-MONGODB-SETUP.md#5-connect-the-local-frontend-to-the-staging-api) for commands. This establishes staged B1 connectivity and the local HTTP integration path. Hosted HTTPS proxy and persistent process supervision, product routes, live WebSocket upgrades, browser acceptance, and the standalone transaction design decision remain separate milestones.
 
 **Follow-up:** The DCISM Custom App panel assigned staging port 20366. The operator switched the API to that port and launched the direct Bun server with `nohup` in the private staging checkout. Server-local and public HTTPS health returned HTTP 200. After the operator closed the originating SSH terminal, another public HTTPS health request returned 200, confirming the background process survived logout. The local API tunnel still uses port 4300 and now forwards to remote port 20366; it needs an active authenticated SSH connection. There is no crash/reboot restart supervision verified yet. The hosted API currently serves health only; public frontend serving and later product routes remain pending.

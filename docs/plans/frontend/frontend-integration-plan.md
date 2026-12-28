@@ -1,6 +1,6 @@
 # Frontend feature integration plan
 
-> **Status:** Proposed frontend workstream after P0. Each sub-segment will be divided into separate frontend slices when its backend interface is agreed.
+> **Status:** Proposed frontend workstream after P0. Design direction, locked libraries, and B1/B2/B4 contract checkpoints are now documented in [design-system-and-handoff.md](design-system-and-handoff.md) (reference mock: [zenith-hybrid/index.html](../../mocks/zenith-hybrid/index.html)). See the [B5 frontend slices](../backend/backend-persistence/phases/b5-frontend-integration/slices.md) and [B6 live viewing slices](../backend/backend-persistence/phases/b6-live-viewing/slices.md) for implementation order and acceptance checks.
 
 ## Goal
 
@@ -40,4 +40,4 @@ Frontend agents may start portions using fixture responses once the specific con
 - [ ] Viewer sees committed owner changes after WebSocket notifications without manually refreshing.
 - [ ] Viewer reconnects and retrieves the latest authorized graph while retaining appropriate read-only controls.
 
-See the [frontend shell plan](frontend-shell-plan.md), [backend and persistence plan](../backend-persistence/backend-persistence-plan.md), [design guide](../prd/design.md) and [roadmap](../roadmap/roadmap.md) for the governing boundaries.
+See the [frontend shell plan](frontend-shell-plan.md), [backend and persistence plan](../backend/backend-persistence/backend-persistence-plan.md), [design guide](../../prd/design.md) and [roadmap](../../prd/roadmap/roadmap.md) for the governing boundaries.

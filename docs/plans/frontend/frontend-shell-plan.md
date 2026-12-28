@@ -1,6 +1,6 @@
 # P0 — Frontend shell plan
 
-> **Status:** Ready for slice-based implementation assignment. See [P0 implementation slices](../phases/p0-frontend-shell/slices.md). Visual direction belongs to Xiaohua.
+> **Status:** P0 shell implemented; visual/UX direction for the next pass is now locked in [design-system-and-handoff.md](design-system-and-handoff.md) (reference mock: [zenith-hybrid/index.html](../../mocks/zenith-hybrid/index.html)). Final illustrated assets remain Xiaohua's.
 
 ## Goal
 

@@ -4,7 +4,7 @@
 
 > Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory. Run current B1 unit checks from the repository root with `bun --no-env-file scripts/workspace.js test:backend`. Use the separate integration command only for an approved isolated database.
 
-Sources: [roadmap](../../roadmap/roadmap.md), [backend plan](../../backend-persistence/backend-persistence-plan.md), [PRD architecture](../../prd/architecture.md), [deployment guide](../../DCISM-DEPLOYMENT.md), and [P0 slices](../p0-frontend-shell/slices.md).
+Sources: [roadmap](../../../../../prd/roadmap/roadmap.md), [backend plan](../../backend-persistence-plan.md), [PRD architecture](../../../../../prd/architecture.md), [deployment guide](../../../../../setup-and-deployment/DCISM-DEPLOYMENT.md), and [P0 slices](../../../../../prd/phases/p0-frontend-shell/slices.md).
 
 ## Phase outcome
 
@@ -72,7 +72,7 @@ B1.2.1 and B1.3.1 can be developed independently after the HTTP/environment foun
 
 **Behavior:** Backend and frontend agents can implement against one agreed contract without guessing field names or permission semantics.
 
-**Proposed ownership:** `backend/contracts/model.js`, `backend/contracts/errors.js`, `backend/contracts/contracts.test.js`, `docs/phases/b1-backend-foundation/contracts.md`.
+**Proposed ownership:** `backend/contracts/model.js`, `backend/contracts/errors.js`, `backend/contracts/contracts.test.js`, `docs/plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md`.
 
 **Scope:** Define the agreed Universe, Galaxy, StarSystem, Star, Connection and Session representations, stable serialized IDs, error codes, graph revision semantics, accountless roles and session expiry/revocation expectations. Record explicit request/response examples for B2–B6. Reconcile P0 fixture names and graph structure. Include a future system update event shape scoped by universe/system/revision. Establish practical size/count/field limits and the lifecycle contract for deletion and recovery before dependent assignments.
 
@@ -122,7 +122,7 @@ B1.2.1 and B1.3.1 can be developed independently after the HTTP/environment foun
 
 **Behavior:** One reviewable backend foundation supplies the contracts, configuration and test seams needed by B2–B7.
 
-**Proposed ownership:** designated integration agent for `backend/server.js`, manifest/lockfile, environment example, and `docs/phases/b1-backend-foundation/handoff.md`.
+**Proposed ownership:** designated integration agent for `backend/server.js`, manifest/lockfile, environment example, and `docs/plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md`.
 
 **Acceptance criteria:**
 

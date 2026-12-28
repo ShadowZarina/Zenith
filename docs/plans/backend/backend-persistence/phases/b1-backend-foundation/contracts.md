@@ -189,6 +189,7 @@ Example save for system `school-general` and galaxy `school` (universe scope com
 | `star.name` | Nonempty after trim, up to 120 code units. |
 | `star.galaxyId` / `star.systemId` | Required and equal to the authoritative parent context. |
 | `star.position` | Exactly `{ x, y }`; finite numbers with absolute value at most 1,000,000. |
+| `star.color` | Optional string enum: `"iris" \| "sky" \| "rose" \| "sage" \| "gold"`; omitted when unset (UI defaults omitted `color` to `"iris"`). |
 | `star.description` | Optional string, up to 2,000 code units; whitespace preserved. |
 | `star.tags` / `connection.tags` | Optional on star, required array on connection (empty accepted). At most 12 tags, each nonempty after trim and at most 40 code units. Unique, case-sensitive after trim. |
 | `connection.source` / `target` | Required distinct IDs of stars present in this system's snapshot. |

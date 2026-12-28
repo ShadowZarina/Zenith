@@ -1,6 +1,6 @@
 # Zenith Backend and Persistence Plan
 
-> **Status:** Proposed implementation plan for Home and Xiaohua to review. The [roadmap](../roadmap/roadmap.md) governs phase order. The backend sub-segments and technical contracts below are starting points for the later slice breakdown.
+> **Status:** Proposed implementation plan for Home and Xiaohua to review. The [roadmap](../../../prd/roadmap/roadmap.md) governs phase order. The phase links below give the implementation sequence. The B1 contracts govern the API and storage model.
 
 ## Goal
 
@@ -8,7 +8,7 @@ Turn the existing canvas prototype into a persistent, accountless universe that 
 
 The first demonstration should answer three questions: can we reliably save a constellation, safely reopen or share it, and show a committed change on another device without reloading the page?
 
-The scope follows the [product brief](../prd/README.md), [architecture](../prd/architecture.md), [technical features](../prd/technical-features.md), and [DCISM deployment guide](../DCISM-DEPLOYMENT.md). The [canvas prototype](../canvas-prototype/canvas-prototype-plan.md) remains the starting point for graph interactions.
+The scope follows the [product brief](../../../prd/README.md), [architecture](../../../prd/architecture.md), [technical features](../../../prd/technical-features.md), and [DCISM deployment guide](../../../setup-and-deployment/DCISM-DEPLOYMENT.md). The [P0 canvas handoff](../../../prd/phases/p0-frontend-shell/handoff.md) remains the starting point for graph interactions.
 
 ## 1. Architecture overview
 
@@ -43,7 +43,7 @@ The current `src/features/canvas-prototype/graph/graph.js` already contains the 
 | Star system | Stable ID, universe and galaxy IDs, name, graph revision, stars and connections |
 | Session | Opaque token verifier, universe ID, role, credential version and expiry |
 
-Store one bounded document per universe, embedding galaxies, star systems with their graphs, and session grants. Index room codes, creation attempts and token verifiers uniquely. Check session expiry on each request and prune stale grants when issuing new ones. A TTL index on embedded grants could delete the entire universe. The [B1 contracts](../phases/b1-backend-foundation/contracts.md) define the 12 MiB budget and record limits. Review actual size and write costs before expanding them.
+Store one bounded document per universe, embedding galaxies, star systems with their graphs, and session grants. Index room codes, creation attempts and token verifiers uniquely. Check session expiry on each request and prune stale grants when issuing new ones. A TTL index on embedded grants could delete the entire universe. The [B1 contracts](phases/b1-backend-foundation/contracts.md) define the 12 MiB budget and record limits. Review actual size and write costs before expanding them.
 
 ### Access and recovery
 
@@ -99,9 +99,17 @@ Send revision notifications only after acknowledged writes. Viewers fetch the la
 
 This approach demonstrates near-real-time viewing of completed changes, including deletion. Drag previews, per-keystroke updates, live cursors and simultaneous editing are future experiments.
 
-## 3. Backend phases and candidate sub-segments
+## 3. Phase plans and dependencies
 
-P0 establishes the [frontend shell](../frontend/frontend-shell-plan.md) first. P5 owns [frontend feature integration](../frontend/frontend-integration-plan.md). This backend plan governs P1–P4 and the server-side work in P6, with P7 covering shared staging acceptance. The following sub-segments identify functional boundaries for later slice assignments. Each sub-segment may contain multiple vertical slices with its own tests and acceptance criteria.
+- [B1 Backend foundation](phases/b1-backend-foundation/slices.md) — Verified backend foundation
+- [B2 Universe access](phases/b2-universe-access/slices.md) — Credentials verified. Request protection comes next
+- [B3 Access lifecycle](phases/b3-access-lifecycle/slices.md) — Recovery, viewer access and deletion
+- [B4 Graph persistence](phases/b4-graph-persistence/slices.md) — Hierarchy, graph validation and revision-aware saves
+- [B5 Frontend integration](phases/b5-frontend-integration/slices.md) — Frontend integration and first invited-user test
+- [B6 Live viewing](phases/b6-live-viewing/slices.md) — Live notifications and viewer resynchronization
+- [B7 Staging acceptance](phases/b7-staging-acceptance/slices.md) — Staging, two-device acceptance and release evidence
+
+P0 establishes the [frontend shell](../../frontend/frontend-shell-plan.md) first. P5 owns [frontend feature integration](../../frontend/frontend-integration-plan.md). This backend plan governs P1–P4 and the server-side work in P6, with P7 covering shared staging acceptance. Each linked phase lists its slice dependencies, ownership, acceptance checks and handoff.
 
 | Segment | Scope and demonstration | Depends on |
 | --- | --- | --- |
@@ -121,7 +129,7 @@ P0 establishes the [frontend shell](../frontend/frontend-shell-plan.md) first. P
 | P1.3 | Shared API and graph contracts | Agree payloads, validation errors, role/session representation, revision semantics and graph limits. Reuse existing pure graph rules where appropriate. |
 | P1.4 | Test and integration seam | Establish isolated backend fixtures and an approved test entry point that later slices can use without live credentials. |
 
-Before P2 and P4, finalize the concrete runtime/driver versions, model fields, route contracts, JSON error shape and test database configuration. These decisions are proposed in the architecture above. Hosting availability is an external prerequisite, so the backend foundation can proceed against a separately approved test database before DCISM integration.
+Use the [B1 contracts](phases/b1-backend-foundation/contracts.md) for the verified runtime, storage model, route shapes and test isolation. The B2 credential helpers passed local verification. Protect public requests before mounting create and join.
 
 ### P2 — Universe access
 
@@ -157,6 +165,10 @@ P3.3 requires P4's agreed record relationships and deletion contract. That contr
 
 P4.3 and P4.4 form one safe save contract. They may be decomposed into validation and persistence slices, but integration must expose them together. P3.3 and P4 coordinate on lifecycle state so a revoked or deleted universe cannot receive new graph writes.
 
+### P5 — Frontend integration
+
+The [B5 slices](phases/b5-frontend-integration/slices.md) connect the frontend adapter to B2–B4. The frontend team owns create/join, access controls, navigation, editing and autosave. The first invited-user checkpoint follows B5 integration and the approved HTTP readiness and shared staging checks in B7.1.1 and B7.2.1.
+
 ### P6 — WebSocket live viewing (backend)
 
 | ID | Sub-segment | Exit behavior |
@@ -179,9 +191,9 @@ P6.1 can be planned after the P2 session contract is ready. P6.2 depends on P4's
 
 Actual staging operations belong to the deployment workstream and require its existing authorization. P7 acceptance is a separate approval-controlled verification activity.
 
-### Multi-agent handoff for the later slice breakdown
+### Implementation handoffs
 
-- Agree and freeze shared contracts before dispatching implementation agents. Each later slice gets its own scope, dependency list, likely files, exclusive write ownership, acceptance checks and handoff report. Use the [slice template](../roadmap/slice-template.md).
+- Agree and freeze shared contracts before dispatching implementation agents. Each later slice gets its own scope, dependency list, likely files, exclusive write ownership, acceptance checks and handoff report. Use the [slice template](../../../prd/roadmap/slice-template.md).
 - Use isolated branches/worktrees for independent code changes. Give shared entry points, package/lock changes, and schema/bootstrap changes one designated owner or integrator. Consumers can use the agreed contracts before providers are integrated.
 - Pair implementation slices with independent reviewers. Reviews should check the slice's behavior, security boundaries, integration assumptions and test coverage. Integration agents reconcile shared contracts and perform approved merge/review work in dependency order.
 - Keep implementation, code review, runtime verification and deployment status distinct. A slice with code written is implementation-complete for human review, even while verification is pending.
@@ -196,7 +208,7 @@ Actual staging operations belong to the deployment workstream and require its ex
 
 The local development proxy must support both HTTP and WebSocket upgrades. Hosted staging will need the corresponding HTTPS/WSS proxy support. Keep connection strings and keys on the backend and use scoped credentials for each environment. Confirm MongoDB availability, server topology and Bun driver compatibility, plus hosted WebSocket upgrade/timeout behavior with the deployment workstream before staging integration.
 
-Use the same conditional universe replacement for each coordinated change. A galaxy and its General system are created together. A graph save checks the system revision and the universe write fence. If logout, revocation or deletion commits first, an in-flight save loses its fence and must reauthorize. Deletion marks the universe and invalidates access before the cleanup worker removes the aggregate. See [write coordination](../phases/b1-backend-foundation/contracts.md#6-write-coordination-deletion-and-graph-saves-b3b4).
+Use the same conditional universe replacement for each coordinated change. A galaxy and its General system are created together. A graph save checks the system revision and the universe write fence. If logout, revocation or deletion commits first, an in-flight save loses its fence and must reauthorize. Deletion marks the universe and invalidates access before the cleanup worker removes the aggregate. See [write coordination](phases/b1-backend-foundation/contracts.md#6-write-coordination-deletion-and-graph-saves-b3b4).
 
 Redis may later be added behind a focused session or cache interface, using configuration to switch providers. The initial backend requires only MongoDB. Concurrent editor sharing, Yjs/CRDTs, offline synchronization, automatic merges, durable event replay and multi-instance broadcasting are outside this proof of concept.
 

@@ -1,10 +1,10 @@
 # B2 / P2 — Universe creation and private access slices
 
-> **Status:** B2.1.1 is written and awaiting human review and local verification. The [B1 contracts](../b1-backend-foundation/contracts.md#4-accountless-access-b2) govern backend access. P5 owns frontend create/join integration.
+> **Status:** B2 routes are implemented and locally verified. See the [B2 handoff](handoff.md) for 104 passing local tests, interfaces and pending acceptance. The [B1 contracts](../b1-backend-foundation/contracts.md#4-accountless-access-b2) govern backend access. P5 owns frontend create/join integration.
 
 > Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory.
 
-Sources: [backend plan](../../backend-persistence/backend-persistence-plan.md), [PRD](../../prd/README.md), [B1 slices](../b1-backend-foundation/slices.md), and [frontend integration plan](../../frontend/frontend-integration-plan.md).
+Sources: [backend plan](../../backend-persistence-plan.md), [PRD](../../../../../prd/README.md), [B1 slices](../b1-backend-foundation/slices.md), and [frontend integration plan](../../../../frontend/frontend-integration-plan.md).
 
 ## Phase outcome
 
@@ -35,15 +35,15 @@ Credential protection, throttling and session implementation can begin as separa
 
 **Behavior:** A room can be assigned independent owner/viewer access keys and a separate recovery credential, without storing plaintext secrets.
 
-**Implementation:** [Credential helpers](../../../Zenith/backend/access/credentials.js), [unit tests](../../../Zenith/backend/access/credentials.test.js) and the [backend suite entry](../../../scripts/workspace.js).
+**Implementation:** [Credential helpers](../../../../../../Zenith/backend/access/credentials.js), [unit tests](../../../../../../Zenith/backend/access/credentials.test.js) and the [backend suite entry](../../../../../../scripts/workspace.js).
 
 **Scope:** Generate cryptographically secure secrets, normalize the agreed room code, implement verifiers with appropriate constant-time comparisons or established password hashing, separate roles and recovery purpose, and define credential version metadata. Use the platform crypto/password APIs after compatibility review.
 
 **Acceptance criteria:**
 
-- [ ] Generated owner/viewer keys are independently random and do not grant each other's roles.
-- [ ] The recovery password or one-time code is independently verified and cannot be used as an ordinary session key.
-- [ ] Only credential verifiers and versions are prepared for storage; plaintext secrets are returned solely where issuance requires it.
+- [x] Generated owner/viewer keys are independently random and do not grant each other's roles.
+- [x] The recovery password or one-time code is independently verified and cannot be used as an ordinary session key.
+- [x] Only credential verifiers and versions are prepared for storage; plaintext secrets are returned solely where issuance requires it.
 
 ### B2.1.1 handoff for review
 
@@ -56,7 +56,9 @@ Each role key and generated recovery code uses a separate 32-byte draw encoded a
 
 Recovery passwords use 12–128 well-formed UTF-16 code units, preserving spaces and case. Rejecting unpaired surrogates avoids silently replacing them during encoding. Async `Bun.password.hash` generates a fresh salt and stores an Argon2id PHC string. The selected OWASP baseline uses 19,456 KiB, two passes and one lane. Bun exposes memory and time costs and documents one lane in its PHC output. The helper checks that profile on issuance and before `Bun.password.verify` to bound work. A future cost change must continue accepting previously issued profiles. B2.4.1 owns attempt limits before hashing. [Bun 1.4.5 API](https://github.com/oven-sh/bun/blob/bun-v1.4.5/packages/bun-types/bun.d.ts#L3659-L3755) · [Bun password hashing](https://bun.com/docs/runtime/hashing#bun-password) · [OWASP Argon2id guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#argon2id)
 
-**Verification pending.** The API review used documentation. Local Bun 1.4.5 still needs to confirm the PHC profile, password round trips, encoding, role isolation and storage safety. Keep the acceptance boxes open until verification. After **“Human review approved; run verification.”**, use the repository root.
+**Local verification passed on Bun 1.4.5.** All nine credential tests passed with 104 assertions. The full backend suite passed all 61 tests with 328 assertions across nine files. The tests confirmed the Argon2id profile, password round trips, encoding, role isolation and separation of stored verifiers from issuance secrets. The first full run hit Windows `EPERM` loading MongoDB's `punycode` dependency. The rerun passed with access to the installed dependencies.
+
+For a future run after **“Human review approved; run verification.”**, use the repository root.
 
 ```powershell
 bun --no-env-file test Zenith/backend/access/credentials.test.js
@@ -67,17 +69,69 @@ bun --no-env-file scripts/workspace.js test:backend
 
 **Behavior:** Public room operations reject malformed or excessive attempts safely, including before the recovery route is added.
 
-**Proposed ownership:** `backend/access/rate-limit.js`, `backend/access/request-security.js`, corresponding tests. Integrator owns shared route registration.
+**Implementation:** [Rate limiter](../../../../../../Zenith/backend/access/rate-limit.js), [request security](../../../../../../Zenith/backend/access/request-security.js), [shared credential predicates](../../../../../../Zenith/backend/access/credentials.js), [limiter tests](../../../../../../Zenith/backend/access/rate-limit.test.js), [request tests](../../../../../../Zenith/backend/access/request-security.test.js) and [workspace runner](../../../../../../scripts/workspace.js). The integrator owns shared route registration.
 
 **Scope:** Apply request-size limits, input validation, reasonable bounded throttling for key/password attempts and creation, trusted-origin/CSRF policies for browser credential/session operations as appropriate, and non-sensitive errors. Use a bounded single-process limiter initially or an approved MongoDB-backed implementation. Keep a narrow interface for future Redis only if required. Decide proxy trust rules from the actual hosting configuration.
 
 **Acceptance criteria:**
 
-- [ ] Malformed and excessive attempts are rejected with agreed safe errors, including `429` when throttled.
-- [ ] Invalid credential responses avoid unnecessary disclosure of room existence, role or verifier details.
-- [ ] Session mutation endpoints have explicit origin/CSRF protection, and logs contain no room secrets or session tokens.
+- [x] The public request helpers reject malformed and excessive attempts with safe errors, including `429` when throttled.
+- [x] Invalid credential responses use a uniform 401 without room, role or verifier details.
+- [x] The mutation guards require exact origin and CSRF headers, including on bodyless DELETE. The helpers emit no logs.
+- [x] B2.4.2 exercises the mounted guards and shared limiter in process. Hosted log inspection remains part of deployment acceptance.
 
-**Verification after approval:** Targeted request-security and limiter tests, including reset/expiry, blocked attempts and invalid origins. Confirm routes use the protections in B2.4.2.
+### B2.4.1 handoff for review
+
+Create one `createRequestSecurity({ allowedOrigins: config.allowedOrigins })` per backend process and share it across routes. It owns one `createAccessLimiter()` by default. A fresh instance per request would reset the counters.
+
+| Future route | Call before any lookup, hashing or session work |
+| --- | --- |
+| `POST /api/universes` | `return security.create(request, peerAddress, createUniverse)` |
+| `POST /api/sessions` | `return security.join(request, peerAddress, joinUniverse)` |
+| `POST /api/universes/recovery` | `return security.recover(request, peerAddress, recoverUniverse)` |
+| `DELETE /api/sessions/current` and `DELETE /api/universes/:id` | `security.requireBodylessMutation(request)` |
+| Other mutations, including key rotation and graph saves | `security.requireMutation(request)` before the route's own body and authorization checks |
+
+The three public helpers check headers, read up to **4 KiB** of JSON with B1's `readJson`, validate the exact fields and reserve quota. Only then do they call the supplied handler with the validated input. The handler returns a `Response` or throws an `ApiError`. The two standalone guards throw on failure. Apply the guard even when a DELETE has no body. All mutations require a configured exact `Origin` and `X-Zenith-Request: 1`. Missing or mismatched headers yield 403. The API grants no CORS access. [OWASP origin checks](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin) · [Custom request headers](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#employing-custom-request-headers-for-ajaxapi)
+
+Creation lowercases the [UUIDv4](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.4) attempt ID and trims the name. Join and recovery use `normalizeRoomCode`. The same credential predicates enforce the key format and distinguish a recovery setup from a current proof. Passwords retain their original whitespace and case. B3 checks that a replacement password differs after verifying the current proof.
+
+Malformed JSON and invalid request shapes yield 400. The shared reader returns 413 for excessive bytes and 415 for unsupported media. Invalid room codes, roles, keys and current recovery proofs yield 401. For an absent or inactive room, revoked credential, wrong key or failed recovery, throw `new ApiError("UNAUTHORIZED")` from the handler. The wrapper emits the same 401 message with no details. Keep request bodies, keys, cookies, verifiers and exception text out of logs. [OWASP authentication responses](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#authentication-responses)
+
+#### Proposed limits
+
+| Operation | Per client | Per normalized room | Per process |
+| --- | --- | --- | --- |
+| Create | 5 per minute | — | 20 per minute |
+| Join | 30 per minute | 15 per minute | — |
+| Recover | 5 per minute | 5 per 10 minutes | 12 per minute |
+
+The room limit follows a target across client addresses. Separate join and recovery windows let a viewer join even when recovery is blocked. The process limits bound creation and recovery attempts that can reach Argon2id. These are starting values for a single process. A burst can still start several hashes at once. [OWASP throttling guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling)
+
+Each fixed window starts on the first admitted attempt. Valid requests consume all applicable quotas before the handler runs, including attempts that later fail authentication. A blocked request consumes no quota and extends no window. The 429 `RATE_LIMITED` response uses the longest applicable wait, rounded up to whole seconds in `Retry-After`. The clock uses `performance.now()`. A restart resets the counters. [Monotonic clock](https://www.w3.org/TR/hr-time-3/#dom-performance-now) · [HTTP 429](https://www.rfc-editor.org/rfc/rfc6585.html#section-4) · [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)
+
+Each client or room table holds at most 2,048 entries. Expired entries are reclaimed on the next check. A full table rejects a new identity until the oldest window expires, preserving active limits. Room buckets use an HMAC of the normalized room code with a fresh in-memory key. The limiter receives only the peer address and, where applicable, the room locator. [Bun HMAC](https://bun.com/reference/node/crypto/createHmac) · [Bun random bytes](https://bun.com/reference/node/crypto/randomBytes)
+
+#### Client identity and proxy trust
+
+Use `server.requestIP(request)?.address` from Bun's fetch callback as `peerAddress`. A missing or invalid address uses one shared fallback bucket. The [development proxy](../../../../../../Zenith/frontend/scripts/api-proxy.js) strips forwarded addresses. The DCISM proxy identity and header policy remain unconfirmed. Treat the socket peer as the only available address. Visitors behind the same proxy or NAT share its quota, so one visitor can temporarily block others. [Bun requestIP](https://bun.com/reference/bun/Server/requestIP) · [Forwarded header integrity](https://www.rfc-editor.org/rfc/rfc7239.html#section-8.1)
+
+Before public exposure, B2.4.2 must confirm the hosting path, the proxy's immediate peer address, whether the proxy overwrites client-supplied forwarding headers, and whether direct access can bypass it. Keep the shared limit until that trust boundary is verified. Confirm every mutation uses the guard and every public operation uses the same limiter.
+
+#### Local verification passed on Bun 1.4.5
+
+After human review approval, all **27 targeted tests** passed with 711 assertions across three files. This included 9 credential tests, 9 limiter tests and 9 request-security tests. The new suites covered exact headers, bodyless DELETE, declared and streamed byte limits, strict shapes, uniform failures, spoofed forwarding headers, quota isolation, expiry, table capacity and 429 responses before handler execution.
+
+The first full run passed 69 tests before Windows denied access to MongoDB's installed `punycode` dependency (`EPERM`). Four files failed to load. The same command with access to the installed dependencies passed **all 79 local backend tests** with 935 assertions across 11 files and zero failures.
+
+Commands from the repository root, in order:
+
+```powershell
+bun --no-env-file test ./Zenith/backend/access/credentials.test.js ./Zenith/backend/access/rate-limit.test.js ./Zenith/backend/access/request-security.test.js
+bun --no-env-file scripts/workspace.js test:backend
+```
+
+The results cover local unit tests. The [B2 handoff](handoff.md) records subsequent in-process route integration. Proxy confirmation, browser, end-to-end, remote and database integration checks require separate approval.
 
 ## B2.2.1 — Issue and validate scoped sessions
 
@@ -89,10 +143,10 @@ bun --no-env-file scripts/workspace.js test:backend
 
 **Acceptance criteria:**
 
-- [ ] Owner and viewer sessions resolve only to their associated universe and role.
-- [ ] Invalid, expired, revoked or stale-version grants are denied immediately, including before pruning.
-- [ ] Logout/revocation clears access, and private session contents are absent from ordinary API responses.
-- [ ] The same guard can later enforce owner-only writes and authorized WebSocket upgrades.
+- [x] Owner and viewer sessions resolve only to their associated universe and role.
+- [x] Invalid, expired, revoked or stale-version grants are denied immediately, including before pruning.
+- [x] Logout/revocation clears access, and private session contents are absent from ordinary API responses.
+- [x] The same guard can later enforce owner-only writes and authorized WebSocket upgrades.
 
 **Verification after approval:** Session and authorization unit tests plus isolated MongoDB expiry/session persistence checks. Exercise two distinct session fixtures with different universe and role scopes.
 
@@ -106,9 +160,9 @@ bun --no-env-file scripts/workspace.js test:backend
 
 **Acceptance criteria:**
 
-- [ ] New rooms have stable unique IDs, room codes and independent access/recovery credentials.
-- [ ] Creation returns a valid owner session and one-time credential issuance response; a normal read never exposes those secrets or verifiers.
-- [ ] Invalid input, collisions and partial failure leave a predictable recoverable state or clean failure.
+- [x] New rooms have stable unique IDs, room codes and independent access/recovery credentials.
+- [x] Creation returns a valid owner session and one-time credential issuance response; a normal read never exposes those secrets or verifiers.
+- [x] Invalid input, collisions and uncertain acknowledgements have explicit outcomes. A lost issuance may leave a durable, inaccessible universe.
 
 **Verification after approval:** Create-unit tests and an isolated test database integration case covering creation, unique room codes and owner access. Verify failed creation behavior without live data.
 
@@ -122,9 +176,9 @@ bun --no-env-file scripts/workspace.js test:backend
 
 **Acceptance criteria:**
 
-- [ ] Valid owner and viewer keys establish different scoped sessions, including a new device joining an existing universe.
-- [ ] Missing/wrong room codes, keys, roles and expired/revoked credentials fail without returning private data.
-- [ ] Logging out one session removes its access without invalidating unrelated sessions or deleting a universe.
+- [x] Valid owner and viewer keys establish different scoped sessions, including a new device joining an existing universe.
+- [x] Missing/wrong room codes, keys, roles and expired/revoked credentials fail without returning private data.
+- [x] Logging out one session removes its access without invalidating unrelated sessions or deleting a universe.
 
 **Verification after approval:** Targeted join/logout tests plus approved HTTP integration checks with two separate cookie/session contexts.
 
@@ -138,22 +192,22 @@ bun --no-env-file scripts/workspace.js test:backend
 
 **Acceptance criteria:**
 
-- [ ] Owners and viewers can read their own universe data and discover their role.
-- [ ] Unauthenticated or cross-universe reads fail, with no private data leakage.
-- [ ] Responses exclude credential verifiers, tokens and internal metadata; frontend consumers receive the agreed stable ID and hierarchy representation.
+- [x] Owners and viewers can read their own universe data and discover their role.
+- [x] Unauthenticated or cross-universe reads fail, with no private data leakage.
+- [x] Responses exclude credential verifiers, tokens and internal metadata; frontend consumers receive the agreed stable ID and hierarchy representation.
 
 **Verification after approval:** API contract tests using one owner, one viewer and another universe, with expected authorization statuses.
 
 ## B2.4.2 — Integrate, independently review and hand off
 
-**Proposed ownership:** designated integrator for `backend/server.js`/route composition, tests covering the combined HTTP flow, and `docs/phases/b2-universe-access/handoff.md`.
+**Proposed ownership:** designated integrator for `backend/server.js`/route composition, tests covering the combined HTTP flow, and `docs/plans/backend/backend-persistence/phases/b2-universe-access/handoff.md`.
 
 **Acceptance criteria:**
 
-- [ ] Create → owner join on another session → viewer join → authorized read → logout is documented and testable.
+- [x] Create → owner join on another session → viewer join → authorized read → logout is documented and testable.
 - [ ] Independent review covers credentials, abuse protection, scoped permissions, cookies/CSRF, secrets and database isolation.
-- [ ] After approval, relevant unit and authorized integration tests pass or specific environment blockers are documented.
-- [ ] B3/B4/B6 agents receive the actual permission guard, session/repository exports and contract examples; P5 receives the agreed HTTP payloads.
+- [x] The [handoff](handoff.md#isolated-mongodb-results) records local verification and the isolated MongoDB run, including key exchange and scoped reads.
+- [x] B3/B4/B6 agents receive the actual permission guard, session/repository exports and contract examples; P5 receives the agreed HTTP payloads.
 
 **Verification after approval:** `bun --no-env-file test Zenith/backend/access Zenith/backend/universes` from the repository root and the HTTP integration suite covering the above flows with isolated data.
 

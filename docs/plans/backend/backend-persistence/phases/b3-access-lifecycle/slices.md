@@ -1,10 +1,10 @@
 # B3 / P3 — Recovery and access lifecycle slices
 
-> **Status:** Proposed implementation packets. Dispatch after B2 access/session contracts are integrated. Universe deletion requires coordination with B4 and cannot be fully verified until real hierarchy records exist.
+> **Status:** B3 recovery, viewer management and deletion are implemented and locally verified. See the [B3 handoff](handoff.md) for results, the signed-in recovery-code decision and pending acceptance.
 
 > Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory.
 
-Sources: [backend plan](../../backend-persistence/backend-persistence-plan.md), [PRD recovery decisions](../../prd/README.md), [B1 slices](../b1-backend-foundation/slices.md), [B2 slices](../b2-universe-access/slices.md), and [roadmap](../../roadmap/roadmap.md).
+Sources: [backend plan](../../backend-persistence-plan.md), [PRD recovery decisions](../../../../../prd/README.md), [B1 slices](../b1-backend-foundation/slices.md), [B2 slices](../b2-universe-access/slices.md), and [roadmap](../../../../../prd/roadmap/roadmap.md).
 
 ## Phase outcome
 
@@ -40,10 +40,10 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 
 **Acceptance criteria:**
 
-- [ ] Both approved recovery modes can restore owner access, with a distinct replacement recovery credential and owner key.
-- [ ] A single-use recovery code cannot be replayed, including concurrent valid attempts. An outdated verifier/version cannot authorize rotation.
-- [ ] Previous owner keys and sessions fail access following successful recovery. Viewer access remains according to its existing policy.
-- [ ] Invalid credentials or unavailable universes fail with no partial credential rotation or private disclosure.
+- [x] Both approved recovery modes can restore owner access, with a distinct replacement recovery credential and owner key.
+- [x] A single-use recovery code cannot be replayed, including concurrent valid attempts. An outdated verifier/version cannot authorize rotation.
+- [x] Previous owner keys and sessions fail access following successful recovery. Viewer access remains according to its existing policy.
+- [x] Invalid credentials or unavailable universes fail with no partial credential rotation or private disclosure.
 
 **Verification after approval:** Targeted recovery service tests and approved isolated MongoDB concurrent-update tests. Record that only one same-code attempt succeeds and prior owner access fails.
 
@@ -57,9 +57,9 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 
 **Acceptance criteria:**
 
-- [ ] Valid recovery returns the agreed one-time credential response and fresh owner session.
-- [ ] Invalid/replayed attempts receive neutral errors and are throttled through B2's common protection.
-- [ ] Recovery responses and operational logging do not expose verifiers or unrelated universe data.
+- [x] Valid recovery returns the agreed one-time credential response and fresh owner session.
+- [x] Invalid/replayed attempts receive neutral errors and are throttled through B2's common protection.
+- [x] Recovery responses and operational logging do not expose verifiers or unrelated universe data.
 
 **Verification after approval:** Recovery HTTP tests using the actual B2 session contract. Confirm correct session issuance, invalid prior access and failed/repeated recovery handling.
 
@@ -73,9 +73,9 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 
 **Acceptance criteria:**
 
-- [ ] Owners may rotate/revoke the designated credentials for their own universe; viewers and unrelated owners may not.
-- [ ] Revoked keys and stale-version sessions fail future authorization even while their embedded grants remain stored.
-- [ ] Rotating viewer access leaves unrelated owner access intact; issued new keys appear only in the explicit rotation response.
+- [x] Owners may rotate/revoke the designated credentials for their own universe; viewers and unrelated owners may not.
+- [x] Revoked keys and stale-version sessions fail future authorization even while their embedded grants remain stored.
+- [x] Rotating viewer access leaves unrelated owner access intact; issued new keys appear only in the explicit rotation response.
 
 **Verification after approval:** Targeted sharing and authorization tests. Use separate owner/viewer sessions before and after rotation; confirm unrelated universe access is unaffected.
 
@@ -89,13 +89,15 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 
 **Acceptance criteria:**
 
-- [ ] Only an owner of the target universe may initiate deletion. Other roles/universes are rejected.
-- [ ] Lifecycle transition reliably revokes access and rejects new operations; deleting and deleted states cannot be recovered as active rooms.
-- [ ] Cleanup continuation and write-exclusion contract are defined, retry-safe and available to B4.
+- [x] Only an owner of the target universe may initiate deletion. Other roles/universes are rejected.
+- [x] Lifecycle transition reliably revokes access and rejects new operations; deleting and deleted states cannot be recovered as active rooms.
+- [x] Cleanup continuation and write-exclusion contract are defined, retry-safe and available to B4.
 
 **Verification after approval:** Pure lifecycle/authorization tests and approved isolated database state-transition tests. Full deletion acceptance stays pending until B3.3.2.
 
 ## B3.3.2 — Handoff to B4 for full hierarchy deletion
+
+The [B4 integration slice](../b4-graph-persistence/slices.md#b451--verify-persistence-and-deletion) owns the combined deletion and in-flight save check.
 
 **Behavior:** After B4 persistence exists, deletion makes every linked galaxy/star system inaccessible and cleans up the associated data without allowing in-flight graph writes to recreate it.
 
@@ -111,13 +113,13 @@ B3.1.1 and B3.2.1 can be authored separately after B2 is integrated if the repos
 
 ## B3.4.1 — Integrate, review and hand off
 
-**Proposed ownership:** designated integrator for route composition, lifecycle test fixtures and `docs/phases/b3-access-lifecycle/handoff.md`.
+**Proposed ownership:** designated integrator for route composition, lifecycle test fixtures and `docs/plans/backend/backend-persistence/phases/b3-access-lifecycle/handoff.md`.
 
 **Acceptance criteria:**
 
 - [ ] Independent review examines recovery replay protection, atomic credential updates, session expiry/revocation, authorization and the universe deletion/write-exclusion contract.
-- [ ] Handoff documents the actual lifecycle and authorization interfaces for B4, B5 and B6 consumers.
-- [ ] Approved tests record successful recovery/rotation behavior and clearly separate B4-dependent deletion and B6-dependent open-socket verification.
+- [x] The [handoff](handoff.md) documents lifecycle and authorization interfaces for B4, B5 and B6 consumers.
+- [x] Local tests cover recovery, rotation and deletion with B4 graph writes. The [isolated MongoDB run](handoff.md#verification) verified concurrent recovery, revocation, the deletion marker and cleanup after an interruption. B6 socket invalidation remains pending.
 
 **Verification after approval:** Run the recovery, sharing, authorization and deletion lifecycle tests in a properly isolated environment. Record B4/B6 integration prerequisites as pending until their specific acceptance scenarios pass.
 
