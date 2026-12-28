@@ -2,9 +2,9 @@
 
 > **Status:** Ready for implementation assignment. This is the fixture-backed frontend foundation. Visual assets and final presentation belong to Xiaohua.
 
-> Frontend source paths are relative to `Zenith/frontend/`. Root workspace verification commands are documented in the [layout handoff](../../repository-layout-handoff.md).
+> Frontend source paths are relative to `Zenith/frontend/`. Root workspace verification commands are documented under [B1 verification commands](../../../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md#verification-commands).
 
-Sources: [frontend shell plan](../../frontend/frontend-shell-plan.md), [roadmap](../../roadmap/roadmap.md), [canvas prototype](../../canvas-prototype/canvas-prototype-plan.md), [PRD](../../prd/README.md), and [slice template](../../roadmap/slice-template.md).
+Sources: [frontend shell plan](../../../plans/frontend/frontend-shell-plan.md), [roadmap](../../roadmap/roadmap.md), [P0 canvas handoff](handoff.md), [PRD](../../README.md), and [slice template](../../roadmap/slice-template.md).
 
 ## Common contract and boundaries
 
@@ -116,7 +116,7 @@ P0.4.2 may be written in parallel with P0.2.1–P0.4.1 only if its new component
 
 **Behavior:** The complete placeholder shell provides a demonstrable sandbox and stable frontend integration contract for backend phase B1/P1 and later frontend agents.
 
-**Owned files:** `src/app/App.jsx`, `src/app/HierarchyViews.jsx`, `src/app/shell.css`, `docs/phases/p0-frontend-shell/handoff.md` (new). Other slice files are read-only unless a reviewed integration fix explicitly needs them. Update planning status only with actual evidence; the orchestration chat owns the master roadmap.
+**Owned files:** `src/app/App.jsx`, `src/app/HierarchyViews.jsx`, `src/app/shell.css`, `docs/prd/phases/p0-frontend-shell/handoff.md` (new). Other slice files are read-only unless a reviewed integration fix explicitly needs them. Update planning status only with actual evidence; the orchestration chat owns the master roadmap.
 
 **Scope:** Mount the access/status/inspector placeholders; verify composition by source inspection during implementation. Document actual exports, fixture model shape, graph/role state ownership, how to switch to a real data provider, demo flow, changed files and tests written. Send the integrated changes for independent code review. Keep the existing prototype regression tests in scope and explicitly flag any prior unchecked canvas behavior.
 

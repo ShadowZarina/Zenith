@@ -1,6 +1,6 @@
 # Zenith implementation roadmap
 
-> **Status:** Proposed phase structure for review and subsequent slice breakdown. This is the orchestration and verification blueprint.
+> **Status:** Phase structure and slice plans for review. This is the orchestration and verification blueprint.
 
 ## Mission
 
@@ -10,16 +10,20 @@ Build a persistent, accountless Zenith universe that can be opened across device
 
 | Document | Role |
 | --- | --- |
-| [PRD](../prd/README.md) | Product behavior and agreed scope |
-| [Backend and persistence plan](../backend-persistence/backend-persistence-plan.md) | Backend architecture, API/data contracts and backend phases |
-| [Frontend shell plan](../frontend/frontend-shell-plan.md) | Initial application structure, navigation, fixture-backed placeholders and integration points |
+| [PRD](../README.md) | Product behavior and agreed scope |
+| [Backend and persistence plan](../../plans/backend/backend-persistence/backend-persistence-plan.md) | Backend architecture, API/data contracts and backend phases |
+| [Frontend shell plan](../../plans/frontend/frontend-shell-plan.md) | Initial application structure, navigation, fixture-backed placeholders and integration points |
 | [P0 implementation slices](../phases/p0-frontend-shell/slices.md) | Delegation packets, dependencies, ownership and acceptance criteria for the shell |
-| [B1 / P1 backend foundation slices](../phases/b1-backend-foundation/slices.md) | Proposed API, configuration, MongoDB and integration contracts |
-| [B1 implementation handoff](../phases/b1-backend-foundation/handoff.md) | P0's actual integration interfaces and B1 continuation packet |
-| [B2 / P2 universe access slices](../phases/b2-universe-access/slices.md) | Proposed credentials, scoped sessions and authorized reads |
-| [B3 / P3 access lifecycle slices](../phases/b3-access-lifecycle/slices.md) | Proposed recovery, revocation and deletion handoff to B4 |
-| [Frontend feature integration plan](../frontend/frontend-integration-plan.md) | Later frontend work incorporating backend capabilities |
-| [DCISM deployment](../DCISM-DEPLOYMENT.md) | Local/staging/production configuration and hosting work |
+| [B1 Backend foundation](../../plans/backend/backend-persistence/phases/b1-backend-foundation/slices.md) | Bun API, MongoDB and shared contracts |
+| [B1 implementation handoff](../../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md) | P0's actual integration interfaces and B1 continuation packet |
+| [B2 Universe access](../../plans/backend/backend-persistence/phases/b2-universe-access/slices.md) | Credentials, scoped sessions and authorized reads |
+| [B3 Access lifecycle](../../plans/backend/backend-persistence/phases/b3-access-lifecycle/slices.md) | Recovery, revocation and deletion |
+| [B4 Graph persistence](../../plans/backend/backend-persistence/phases/b4-graph-persistence/slices.md) | Hierarchy, graph saves and revision conflicts |
+| [B5 Frontend integration](../../plans/backend/backend-persistence/phases/b5-frontend-integration/slices.md) | Frontend integration and the first invited-user checkpoint |
+| [B6 Live viewing](../../plans/backend/backend-persistence/phases/b6-live-viewing/slices.md) | Authenticated subscriptions, committed updates and reconnects |
+| [B7 Staging acceptance](../../plans/backend/backend-persistence/phases/b7-staging-acceptance/slices.md) | DCISM readiness, two-device acceptance and handoff |
+| [Frontend feature integration plan](../../plans/frontend/frontend-integration-plan.md) | Later frontend work incorporating backend capabilities |
+| [DCISM deployment](../../setup-and-deployment/DCISM-DEPLOYMENT.md) | Local/staging/production configuration and hosting work |
 | [Slice planning and handoff template](slice-template.md) | Format for individual implementation and review assignments |
 
 ## Phase overview
@@ -59,7 +63,7 @@ flowchart TD
 
 P0 is the first implementation assignment. P1 can be planned and its hosting feasibility investigated while the shell is being built. After the access contract is integrated, P3 and P4 can run in parallel with coordinated ownership of shared lifecycle logic. Universe deletion (P3.3) requires the agreed P4 record relationships and can be fully accepted once the hierarchy persistence exists. Frontend feature slices can be developed against agreed fixture contracts before the matching backend endpoints are available. Real integration and acceptance depend on those endpoints.
 
-Home refers to backend work assignments as B1–B7. These map to the existing roadmap phases P1–P7, including the frontend integration and staging interfaces in P5–P7. This orchestration conversation prepares B1/P1 to B3/P3. Home will arrange separate agents for B4/P4 onward.
+B1–B7 correspond to P1–P7. B5 is the frontend integration phase. B6 includes the viewer client and B7 coordinates staging acceptance. The phase plans define proposed assignments and dependencies. Home confirms ownership before dispatch.
 
 ## Phase-to-slice workflow
 
@@ -78,7 +82,7 @@ Home refers to backend work assignments as B1–B7. These map to the existing ro
 | After B5 (first invited-user test) | A small group of intended users | A complete persistent workflow: create a universe, access it by key, create a galaxy/system, add and move stars, connect/delete links, save, reopen on another device, and share with a viewer. |
 | After B6, integrated at B7 | Invited users on hosted staging | Test the same core journey and whether live viewing feels responsive, handles disconnections and reliably preserves access and data. |
 
-**Recommended first stop for end-user testing: B5.** B1–B4 establish internal infrastructure and behavior. At B5, users can evaluate whether Zenith is useful for actual organization and relationship mapping. Pause for feedback before expanding live collaboration. Invite testers only after B3/B4 lifecycle and security checks, B5 integration, and approved HTTP staging readiness where the test uses hosted staging. Those staging checks are part of B7 and can be scheduled early for the B5 test. Use consenting testers and synthetic or non-sensitive examples. Capture task completion, access-key comprehension, saving/reopen confidence, and friction in navigation and graph editing. B6/B7 then provide a second product checkpoint for live viewing and release readiness.
+**Recommended first stop for end-user testing: B5.** B1–B4 establish internal infrastructure and behavior. At B5, users can evaluate whether Zenith is useful for actual organization and relationship mapping. Pause for feedback before expanding live collaboration. Invite testers only after B3/B4 lifecycle and security checks, B5 integration, and approved HTTP staging readiness where the test uses hosted staging. Schedule B7.1.1 and B7.2.1 after the required implementation work and before the hosted B5 demonstration. Final B7 acceptance follows B6. Use consenting testers and synthetic or non-sensitive examples. Capture task completion, access-key comprehension, saving/reopen confidence, and friction in navigation and graph editing. B6/B7 then provide a second product checkpoint for live viewing and release readiness.
 
 ## Orchestration responsibilities
 
@@ -95,15 +99,15 @@ The orchestrator may use separate worktrees when explicitly authorized. Each imp
 
 ## Progress tracking
 
-Update these statuses with evidence as work progresses. The P0 implementation conversation produced code and a handoff, with review and verification pending. B1 has been dispatched to a separate implementation conversation. B2–B3 have draft slice packets for subsequent review and dispatch.
+The B2, B3 and B4 handoffs record the backend checkpoints. The latest local suite passed 124 tests across 23 files. The [shared isolated MongoDB suite](../../plans/backend/backend-persistence/phases/b4-graph-persistence/handoff.md#isolated-mongodb-results) passed 6 tests with 100 assertions on December 28, 2026. Both runs used in-process HTTP requests and simulated cookies.
 
 | Phase | Implementation | Independent review | Verification | Integration |
 | --- | --- | --- | --- | --- |
 | P0 | Code written | Pending | Pending | Pending |
-| P1 | Dispatched | Pending | Pending | Pending |
-| P2 | Pending | Pending | Pending | Pending |
-| P3 | Pending | Pending | Pending | Pending |
-| P4 | Pending | Pending | Pending | Pending |
+| P1 | Complete | Human review approved | 52 local and 2 isolated MongoDB tests passed | Storage boundary verified on the test database |
+| P2 | [Access routes implemented](../../plans/backend/backend-persistence/phases/b2-universe-access/handoff.md) | B2.1.1 and B2.4.1 approved | 104 local tests passed at B2 | Isolated creation and key exchange passed. Proxy and browser checks pending |
+| P3 | [Lifecycle routes implemented](../../plans/backend/backend-persistence/phases/b3-access-lifecycle/handoff.md) | Pending | 112 local tests passed at B3 | Isolated recovery, revocation and deletion passed. Scheduled worker and B6 socket checks pending |
+| P4 | [Hierarchy and graph routes implemented](../../plans/backend/backend-persistence/phases/b4-graph-persistence/handoff.md) | Pending | 124 local tests passed at B4 | Isolated competing saves, reopening and cleanup resumption passed. Scheduled cleanup pending |
 | P5 | Pending | Pending | Pending | Pending |
 | P6 | Pending | Pending | Pending | Pending |
 | P7 | Pending | Pending | Pending | Pending |

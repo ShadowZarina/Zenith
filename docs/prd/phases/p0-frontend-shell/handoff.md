@@ -1,10 +1,10 @@
 # P0 frontend shell implementation handoff
 
-> The source paths in this historical handoff are relative to `Zenith/frontend/`. Use the root workspace commands in the [layout handoff](../../repository-layout-handoff.md) for future approved checks. Earlier verification results are recorded in the [B1 handoff](../b1-backend-foundation/handoff.md).
+> The source paths in this historical handoff are relative to `Zenith/frontend/`. Use the [B1 verification commands](../../../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md#verification-commands) for future approved checks. Earlier verification results are recorded in the [B1 handoff](../../../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md).
 
 **Status:** P0.1.1–P0.5.1 code and planned pure-state tests written. Independent code review, test execution, build and browser acceptance are pending. The source implementation is in the current local checkout.
 
-The approved [slice packet](slices.md), [shell plan](../../frontend/frontend-shell-plan.md), and [canvas prototype handoff](../../canvas-prototype/README.md) govern this work. The master roadmap and backend phase packets are owned by the orchestration conversation.
+The approved [slice packet](slices.md), [shell plan](../../../plans/frontend/frontend-shell-plan.md), and [canvas implementation](../../../../Zenith/frontend/src/features/canvas-prototype/CanvasPrototype.jsx) govern this work. The master roadmap and backend phase packets are owned by the orchestration conversation.
 
 ## Demo flow
 

@@ -53,7 +53,7 @@ Both stars can use the `tech` tag. They cannot have a direct connection because 
 
 Upon creation, the owner can set a separate recovery password or choose a generated one-time recovery code (OTP).
 
-> **Recommended: generate and securely save the one-time recovery code during universe creation.** The generated code is a stronger default than a user-chosen password. It must be sufficiently random, usable only once, and replaced after recovery. An authenticated owner may generate a replacement code before losing access.
+> **Recommended: generate and securely save the one-time recovery code during universe creation.** The generated code is a stronger default than a user-chosen password. It must be sufficiently random, usable only once, and replaced after recovery. Replacing a recovery credential requires verifying the current recovery credential.
 
 Recovery requires a previously established credential. If the owner loses the owner key, all authorized sessions, and the recovery credential, Zenith cannot verify ownership. No email or account-based recovery is currently planned.
 
@@ -82,4 +82,4 @@ The agreed real-time proof of concept uses WebSockets so an authorized viewer ca
 | Visual system | Turns the agreed visual rules into usable components | Owns the visual brief, assets, star states, colours, type, and motion choices |
 | Shared decisions | Priorities, acceptance checks, and user feedback | Priorities, acceptance checks, and user feedback |
 
-Read [architecture.md](architecture.md) for how the app is arranged, [technical-features.md](technical-features.md) for the build scope, and [design.md](design.md) for the visual rules. The [backend and persistence plan](../backend-persistence/backend-persistence-plan.md) is the proposed implementation handoff.
+Read [architecture.md](architecture.md) for how the app is arranged, [technical-features.md](technical-features.md) for the build scope, and [design.md](design.md) for the visual rules. The [backend and persistence plan](../plans/backend/backend-persistence/backend-persistence-plan.md) is the proposed implementation handoff.

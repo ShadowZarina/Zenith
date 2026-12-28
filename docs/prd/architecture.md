@@ -53,7 +53,7 @@ The app still has clear responsibilities: each component does one job, and the c
 
 ## Storage and synchronization
 
-React keeps the active graph in memory for responsive interaction. The Bun API is responsible for access control, validating graph changes and persisting them in MongoDB. MongoDB is the durable source of truth. One bounded universe document contains credentials, session grants, galaxies and star systems with their graphs and revisions. An atomic replacement checks the universe write fence so access changes and graph saves share the same consistency boundary. The [B1 contracts](../phases/b1-backend-foundation/contracts.md) define limits and retry behavior.
+React keeps the active graph in memory for responsive interaction. The Bun API is responsible for access control, validating graph changes and persisting them in MongoDB. MongoDB is the durable source of truth. One bounded universe document contains credentials, session grants, galaxies and star systems with their graphs and revisions. An atomic replacement checks the universe write fence so access changes and graph saves share the same consistency boundary. The [B1 contracts](../plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md) define limits and retry behavior.
 
 Save completed graph actions automatically (for example, the final position after dragging a star). Each save includes the revision the client loaded. MongoDB checks the expected revision and increments it in the same atomic write. If it has changed, reject the stale save, return a conflict, and preserve the client's draft for resolution. This applies even when the owner has the universe open on multiple devices.
 
@@ -75,7 +75,7 @@ Real-time transport and conflict detection address different problems. The initi
 
 ### Hosting
 
-Local development uses Bun hot reload and a proxy through SSH to the DCISM staging API. The hosted staging frontend shares that staging backend and data. Production uses separate backend configuration and data. See [DCISM deployment](../DCISM-DEPLOYMENT.md) for hosting details.
+Local development uses Bun hot reload and a proxy through SSH to the DCISM staging API. The hosted staging frontend shares that staging backend and data. Production uses separate backend configuration and data. See [DCISM deployment](../setup-and-deployment/DCISM-DEPLOYMENT.md) for hosting details.
 
 ## Open questions
 
