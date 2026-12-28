@@ -3,8 +3,19 @@ import { ApiError } from "../contracts/errors.js";
 import { isRevision, normalizeRoomCode, roles } from "../contracts/model.js";
 
 const passwordOptions = { algorithm: "argon2id", memoryCost: 19 * 1024, timeCost: 2 };
-// Only run the password verifier with the approved memory and CPU costs.
+// Issue new password verifiers only with the approved memory and CPU costs.
 const passwordProfile = `$argon2id$v=19$m=${passwordOptions.memoryCost},t=${passwordOptions.timeCost},p=1$`;
+// Accept bounded Argon2id v=19 PHC profiles on verify so cost upgrades stay compatible.
+const passwordVerifierPattern = /^\$argon2id\$v=19\$m=([1-9]\d*),t=([1-9]\d*),p=([1-9]\d*)\$[^$]+\$[^$]+$/;
+
+function isSupportedPasswordVerifier(verifier) {
+  const match = typeof verifier === "string" ? passwordVerifierPattern.exec(verifier) : null;
+  if (!match) return false;
+  const [, memoryCost, timeCost, parallelism] = match.map(Number);
+  return Number.isSafeInteger(memoryCost) && memoryCost >= 1024 && memoryCost <= 262_144
+    && Number.isSafeInteger(timeCost) && timeCost >= 1 && timeCost <= 16
+    && Number.isSafeInteger(parallelism) && parallelism >= 1 && parallelism <= 8;
+}
 
 export function generateRoomCode() {
   return normalizeRoomCode(randomBytes(6).toString("hex"));
@@ -127,7 +138,7 @@ export async function verifyRecoveryCredential(credentials, recovery) {
   if (stored.kind === "code") {
     return matchesSecret("recovery", recovery.code, stored.verifier);
   }
-  if (!stored.verifier.startsWith(passwordProfile)) return false;
+  if (!isSupportedPasswordVerifier(stored.verifier)) return false;
 
   try {
     return await Bun.password.verify(recovery.password, stored.verifier, passwordOptions.algorithm);

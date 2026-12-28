@@ -139,8 +139,40 @@ test("invalid or ambiguous recovery configurations are rejected without echoing 
 
 test("unsupported or malformed password verifiers fail closed", async () => {
   const recovery = { kind: "password", password: "fixture-password" };
-  for (const verifier of [null, "a".repeat(64), "$argon2i$v=19$m=19456,t=2,p=1$bad", "$argon2id$v=19$m=19456,t=2,p=1$bad"]) {
+  const unsupported = [
+    null,
+    "a".repeat(64),
+    "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+    "$argon2i$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=18$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=19456,t=2,p=1$bad",
+    "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g$extra",
+    "$argon2id$v=19$m=019456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=1023,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=262145,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=19456,t=0,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=19456,t=17,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=19456,t=2,p=0$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=19456,t=2,p=9$c2FsdHNhbHQ$aGFzaGhhc2g",
+    "$argon2id$v=19$m=abc,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g",
+  ];
+  for (const verifier of unsupported) {
     const credentials = { recovery: { kind: "password", verifier, version: 1 } };
     expect(await verifyRecoveryCredential(credentials, recovery)).toBe(false);
+  }
+});
+
+test("password recovery accepts legacy and future bounded Argon2id cost profiles", async () => {
+  const password = "fixture-password-profile";
+  const recovery = { kind: "password", password };
+  const profiles = [
+    { algorithm: "argon2id", memoryCost: 8192, timeCost: 1 },
+    { algorithm: "argon2id", memoryCost: 32768, timeCost: 3 },
+  ];
+  for (const options of profiles) {
+    const verifier = await Bun.password.hash(password, options);
+    const credentials = { recovery: { kind: "password", verifier, version: 1 } };
+    expect(await verifyRecoveryCredential(credentials, recovery)).toBe(true);
+    expect(await verifyRecoveryCredential(credentials, { kind: "password", password: "wrong-password-1" })).toBe(false);
   }
 });
