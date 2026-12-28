@@ -33,7 +33,13 @@ export async function resumeDeletions(database) {
     { schemaVersion: UNIVERSE_SCHEMA_VERSION, state: universeStates.deleting },
     { projection: { _id: 1 }, limit: 25 },
   ).toArray();
-  for (const { _id } of marked) await completeUniverseDeletion(database, _id);
+  for (const { _id } of marked) {
+    try {
+      await completeUniverseDeletion(database, _id);
+    } catch {
+      console.error(JSON.stringify({ event: "deletion.item_failed", universeId: _id }));
+    }
+  }
 }
 
 export function startDeletionWorker(database) {

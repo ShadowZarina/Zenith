@@ -24,3 +24,43 @@ test("deletion revokes every grant before acknowledging the durable marker", asy
   expect(database.records.has(universe.id)).toBe(false);
   expect(database.records.has(other.universe.id)).toBe(true);
 });
+
+test("deletion sweep continues past a failing document and logs safe JSON", async () => {
+  const { database, universe: first, cookie: firstCookie } = await accessFixture();
+  const second = await accessFixture(database);
+  const third = await accessFixture(database);
+  await markUniverseDeleting(database, apiRequest("/api/universes/" + first.id, { method: "DELETE", cookie: firstCookie }), first.id);
+  await markUniverseDeleting(database, apiRequest("/api/universes/" + second.universe.id, { method: "DELETE", cookie: second.cookie }), second.universe.id);
+  await markUniverseDeleting(database, apiRequest("/api/universes/" + third.universe.id, { method: "DELETE", cookie: third.cookie }), third.universe.id);
+
+  const secretDetail = "mongodb://secret-user:secret-pass@host/db";
+  const flakyDatabase = {
+    collection(name) {
+      const col = database.collection(name);
+      return {
+        find: (...args) => col.find(...args),
+        async deleteOne(filter) {
+          if (filter._id === first.id) throw new Error(secretDetail);
+          return col.deleteOne(filter);
+        },
+      };
+    },
+  };
+
+  const originalError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    await resumeDeletions(flakyDatabase);
+  } finally {
+    console.error = originalError;
+  }
+
+  expect(database.records.has(first.id)).toBe(true);
+  expect(database.records.has(second.universe.id)).toBe(false);
+  expect(database.records.has(third.universe.id)).toBe(false);
+  expect(logged).toHaveLength(1);
+  expect(logged[0]).toHaveLength(1);
+  expect(logged[0][0]).not.toContain(secretDetail);
+  expect(JSON.parse(logged[0][0])).toEqual({ event: "deletion.item_failed", universeId: first.id });
+});

@@ -189,8 +189,18 @@ test("deletion wins against an in-flight graph write and cleanup can resume afte
   expect(database.records.get(universe.id).systems[0].revision).toBe(0);
   expect((await send(current, { cookie: viewer })).status).toBe(401);
   const deleteOne = database.universes.deleteOne;
+  const logged = [];
+  const originalError = console.error;
   database.universes.deleteOne = async () => { throw new Error("interrupted"); };
-  await expect(resumeDeletions(database)).rejects.toThrow("interrupted");
+  console.error = (line) => logged.push(line);
+  try {
+    await resumeDeletions(database);
+  } finally {
+    console.error = originalError;
+  }
+  expect(logged.map((line) => JSON.parse(line))).toEqual([
+    { event: "deletion.item_failed", universeId: universe.id },
+  ]);
   expect(database.records.get(universe.id).state).toBe("deleting");
   database.universes.deleteOne = deleteOne;
   await resumeDeletions(database);
