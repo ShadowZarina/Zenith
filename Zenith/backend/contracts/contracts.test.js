@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { currentSessionGrants, findCurrentSession, isDomainId, isRevision, isSessionCurrent, normalizeRoomCode, permissionsForRole, projectGalaxy, projectSystemSnapshot, projectUniverse, systemUpdatedEvent, UNIVERSE_SCHEMA_VERSION } from "./model.js";
+import { currentSessionGrants, findCurrentSession, isDomainId, isRevision, isSessionCurrent, isStarColor, normalizeRoomCode, permissionsForRole, projectGalaxy, projectSystemSnapshot, projectUniverse, starColors, systemUpdatedEvent, UNIVERSE_SCHEMA_VERSION } from "./model.js";
 
 test("serialized IDs accept P0 and UUID shapes, room codes normalize and revisions are integral", () => {
   expect(isDomainId("school-general-star-1")).toBe(true);
@@ -9,6 +9,11 @@ test("serialized IDs accept P0 and UUID shapes, room codes normalize and revisio
   expect(normalizeRoomCode("bad-code")).toBeNull();
   expect(isRevision(0)).toBe(true);
   for (const invalid of [-1, 0.5, "1", Infinity, Number.MAX_SAFE_INTEGER + 1]) expect(isRevision(invalid)).toBe(false);
+  expect(starColors).toEqual(["iris", "sky", "rose", "sage", "gold"]);
+  for (const color of starColors) expect(isStarColor(color)).toBe(true);
+  for (const invalidColor of ["", "violet", "IRIS", " iris ", null, undefined, 42, {}]) {
+    expect(isStarColor(invalidColor)).toBe(false);
+  }
 });
 
 test("permissions and current sessions fail closed for lifecycle, role, version and expiry", () => {
@@ -35,10 +40,23 @@ test("public projections preserve hierarchy and graph shape while excluding priv
   expect(projectGalaxy({ _id: "galaxy", name: "School", universeId: "universe", private: true })).toEqual({ id: "galaxy", name: "School", universeId: "universe" });
   const system = projectSystemSnapshot({
     _id: "system", name: "General", galaxyId: "galaxy", universeId: "universe", isDefault: true, revision: 2, private: true,
-    stars: [{ id: "star", name: "Star", galaxyId: "galaxy", systemId: "system", position: { x: 1, y: 2, hidden: true }, private: true }],
+    stars: [
+      { id: "star", name: "Star", galaxyId: "galaxy", systemId: "system", position: { x: 1, y: 2, hidden: true }, private: true },
+      { id: "star-2", name: "Colored Star", galaxyId: "galaxy", systemId: "system", position: { x: 3, y: 4 }, color: "rose", description: "Note", tags: ["core"] },
+    ],
     connections: [],
   });
-  expect(system).toEqual({ system: { id: "system", name: "General", galaxyId: "galaxy", universeId: "universe", isDefault: true }, revision: 2,
-    graph: { stars: [{ id: "star", name: "Star", galaxyId: "galaxy", systemId: "system", position: { x: 1, y: 2 } }], connections: [] } });
+  expect(system).toEqual({
+    system: { id: "system", name: "General", galaxyId: "galaxy", universeId: "universe", isDefault: true },
+    revision: 2,
+    graph: {
+      stars: [
+        { id: "star", name: "Star", galaxyId: "galaxy", systemId: "system", position: { x: 1, y: 2 } },
+        { id: "star-2", name: "Colored Star", galaxyId: "galaxy", systemId: "system", position: { x: 3, y: 4 }, color: "rose", description: "Note", tags: ["core"] },
+      ],
+      connections: [],
+    },
+  });
+  expect("color" in system.graph.stars[0]).toBe(false);
   expect(systemUpdatedEvent("universe", "system", 2)).toEqual({ type: "system.updated", universeId: "universe", systemId: "system", revision: 2 });
 });

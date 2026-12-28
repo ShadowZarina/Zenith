@@ -1,3 +1,5 @@
+import { ApiError } from "./errors.js";
+
 export const collections = Object.freeze({ universes: "universes" });
 export const UNIVERSE_SCHEMA_VERSION = 2;
 export const MAX_UNIVERSE_BSON_BYTES = 12 * 1024 * 1024;
@@ -5,6 +7,7 @@ export const MAX_UNIVERSE_METADATA_BYTES = 128 * 1024;
 export const MAX_UNIVERSE_CONTENT_BYTES = MAX_UNIVERSE_BSON_BYTES - MAX_UNIVERSE_METADATA_BYTES;
 
 export const roles = Object.freeze({ owner: "owner", viewer: "viewer" });
+export const starColors = Object.freeze(["iris", "sky", "rose", "sage", "gold"]);
 export const universeStates = Object.freeze({ active: "active", deleting: "deleting" });
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_JSON_BYTES = 1024 * 1024;
@@ -28,6 +31,14 @@ export function isDomainId(value) {
   return typeof value === "string" && value.length <= limits.id && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
 }
 
+export function validateName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (!name || name.length > limits.name || !name.isWellFormed()) {
+    throw new ApiError("INVALID_REQUEST", { field: "name" });
+  }
+  return name;
+}
+
 export function normalizeRoomCode(value) {
   if (typeof value !== "string") return null;
   const code = value.trim().toUpperCase();
@@ -36,6 +47,10 @@ export function normalizeRoomCode(value) {
 
 export function isRevision(value) {
   return Number.isSafeInteger(value) && value >= 0;
+}
+
+export function isStarColor(value) {
+  return typeof value === "string" && starColors.includes(value);
 }
 
 export function permissionsForRole(role) {
@@ -103,6 +118,7 @@ export function projectSystemSnapshot(record) {
       stars: record.stars.map((star) => ({
         id: star.id, name: star.name, galaxyId: star.galaxyId, systemId: star.systemId,
         position: { x: star.position.x, y: star.position.y },
+        ...(star.color === undefined ? {} : { color: star.color }),
         ...(star.description === undefined ? {} : { description: star.description }),
         ...(star.tags === undefined ? {} : { tags: [...star.tags] }),
       })),
