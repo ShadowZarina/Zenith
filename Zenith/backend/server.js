@@ -1,17 +1,24 @@
 import { ConfigurationError, readConfig } from "./config.js";
 import { createDatabaseConnection } from "./db/client.js";
-import { createRequestHandler, errorResponse, MAX_JSON_BYTES } from "./http.js";
+import { createApiHandler } from "./api.js";
+import { errorResponse, MAX_JSON_BYTES } from "./http.js";
+import { startDeletionWorker } from "./universes/deletion-service.js";
 
 export async function startServer(config = readConfig()) {
   const connection = createDatabaseConnection(config.database);
   let server;
   try {
+    const handle = createApiHandler({
+      allowedOrigins: config.allowedOrigins,
+      getDatabase: connection.getDatabase,
+      isDatabaseReady: connection.isReady,
+    });
     server = Bun.serve({
       hostname: config.hostname,
       port: config.port,
       development: false,
       maxRequestBodySize: MAX_JSON_BYTES,
-      fetch: createRequestHandler({ isDatabaseReady: connection.isReady }),
+      fetch: (request, server) => handle(request, server.requestIP(request)?.address),
       error: (error) => errorResponse(error),
     });
   } catch {
@@ -19,12 +26,14 @@ export async function startServer(config = readConfig()) {
     throw new ConfigurationError("HTTP listener", "the configured address could not be opened");
   }
 
+  const stopCleanup = startDeletionWorker(connection.getDatabase());
   let stopping;
   function stop() {
     stopping ??= (async () => {
       try {
         await server.stop();
       } finally {
+        await stopCleanup();
         await connection.close();
       }
     })();
