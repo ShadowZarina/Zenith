@@ -44,14 +44,14 @@ Both stars can use the `tech` tag. They cannot have a direct connection because 
 ## Persistent universes and sharing
 
 - A universe remains available until its owner deletes it.
-- A universe code identifies the room. A separate secret access key determines the user's permissions.
+- A room code identifies the universe. A separate secret access key determines the user's permissions.
 - Owners can edit their universe, manage access and delete it. Viewers can explore it without changing its contents. Editor access is a future extension of the role model.
 - Changes save automatically to MongoDB, and opening the same universe on another device loads the latest saved state.
 - When a device attempts to save an outdated revision, Zenith preserves the unsaved changes, explains the conflict, and asks the owner to resolve it.
 
 ### Owner recovery
 
-Upon creation, the owner can set a separate recovery password or choose a generated one-time recovery code (OTP).
+Upon creation, the owner can set a separate recovery password or choose a generated one-time recovery code.
 
 > **Recommended: generate and securely save the one-time recovery code during universe creation.** The generated code is a stronger default than a user-chosen password. It must be sufficiently random, usable only once, and replaced after recovery. Replacing a recovery credential requires verifying the current recovery credential.
 
@@ -76,7 +76,7 @@ The agreed real-time proof of concept uses WebSockets so an authorized viewer ca
 
 ## Responsibilities
 
-| Area | Home | Xiaoha |
+| Area | Home | Xiaohua |
 | --- | --- | --- |
 | Product rules and app structure | Owns the data rules, screen flow, and build order | Checks that rules work with the design |
 | Visual system | Turns the agreed visual rules into usable components | Owns the visual brief, assets, star states, colours, type, and motion choices |

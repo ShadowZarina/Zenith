@@ -37,7 +37,7 @@ Slim 48px topbar: Home / Universe / Galaxy / System  |  Search ⌘K  |  Role · 
 ## Interaction Rules
 
 - **Adding stars:** Left `Wayfinder` header button, **right-click empty canvas** context menu, double-click empty canvas, `N`, or `⌘K`. Never clutter the canvas with floating bottom toolbars.
-- **Connections:** Hairline edges are **unlabeled by default**; adding a label in the Inspector or inline popover displays a crisp `5px` midpoint tag. Cross-system and cross-galaxy links are prohibited.
+- **Connections:** Hairline edges are **unlabeled by default**; adding a label in the Inspector or inline popover displays a crisp `5px`-radius midpoint tag. Cross-system and cross-galaxy links are prohibited.
 - **Selection:** Calm single border + soft wash highlight — **no robotic corner brackets or targeting reticles**. Never rely on color alone for selection, isolated stars, or connect-source states.
 - **Motion:** Origin-pinned space-travel zoom between levels, one-shot ripples on creation, and gentle shake on invalid/blocked actions. Zero idle pulses or bounce. Always honor `prefers-reduced-motion`.
 

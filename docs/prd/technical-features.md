@@ -7,7 +7,7 @@
 | React + JavaScript/JSX | Builds the app and canvas controls. |
 | Bun | Installs packages, runs frontend hot reload, builds assets, and is the proposed backend API runtime. |
 | Tailwind CSS | Styles screens quickly using project-owned colours and spacing rules. |
-| shadcn/ui | Provides editable building blocks for menus, sheets, forms, and dialogs. |
+| `@base-ui/react` | Provides unstyled primitives wrapped in thin local components for menus, sheets, forms, and dialogs. |
 | React Flow | Provides the canvas, draggable stars, direct connections, pan, and zoom. |
 | Lucide React | Provides icons. |
 | MongoDB | Planned durable storage for universes, graph data, and access records. |
@@ -81,6 +81,6 @@ The in-memory prototype can run independently. The first persistent version requ
 3. Add star creation, editing, dragging, direct connections, and galaxy/system browsing.
 4. Add the MongoDB-backed API and accountless owner/viewer access, with recovery and revision-aware automatic saving.
 5. Demonstrate cross-device access and, as a follow-up experiment, owner-to-viewer live updates in staging.
-6. Replace placeholders with Xiaoha's approved visual system.
+6. Replace placeholders with Xiaohua's approved visual system.
 
 Prioritize the add → describe → move → connect → save loop. Evaluate tag automation, time tools, Redis and more advanced collaboration against actual product needs.
