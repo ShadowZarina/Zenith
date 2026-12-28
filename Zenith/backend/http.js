@@ -25,8 +25,15 @@ export async function readJson(request, maxBytes = MAX_JSON_BYTES) {
   const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== "application/json") throw new ApiError("UNSUPPORTED_MEDIA_TYPE");
   const length = request.headers.get("content-length");
-  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) {
-    throw new ApiError(/^\d+$/.test(length) ? "PAYLOAD_TOO_LARGE" : "INVALID_REQUEST");
+  if (length !== null) {
+    if (!/^\d+$/.test(length)) throw new ApiError("INVALID_REQUEST");
+    const bytes = Number(length);
+    if (bytes > maxBytes) {
+      const details = Number.isSafeInteger(bytes)
+        ? { field: "body", limit: maxBytes, bytes }
+        : { field: "body", limit: maxBytes };
+      throw new ApiError("PAYLOAD_TOO_LARGE", details);
+    }
   }
   if (!request.body) throw new ApiError("INVALID_REQUEST");
 
@@ -41,7 +48,7 @@ export async function readJson(request, maxBytes = MAX_JSON_BYTES) {
       bytes += value.byteLength;
       if (bytes > maxBytes) {
         await reader.cancel().catch(() => {});
-        throw new ApiError("PAYLOAD_TOO_LARGE");
+        throw new ApiError("PAYLOAD_TOO_LARGE", { field: "body", limit: maxBytes, bytes });
       }
       body += decoder.decode(value, { stream: true });
     }
@@ -55,11 +62,13 @@ export async function readJson(request, maxBytes = MAX_JSON_BYTES) {
   }
 }
 
-export function createRequestHandler({ isDatabaseReady }) {
-  return async function handleRequest(request) {
+export function createRequestHandler({ isDatabaseReady, handleProductRequest }) {
+  return async function handleRequest(request, peerAddress) {
     try {
-      if (new URL(request.url).pathname !== "/api/health") {
-        throw new ApiError("NOT_FOUND");
+      const { pathname } = new URL(request.url);
+      if (pathname !== "/api/health") {
+        if (!handleProductRequest) throw new ApiError("NOT_FOUND");
+        return await handleProductRequest(request, pathname, peerAddress);
       }
       if (request.method !== "GET") {
         return errorResponse(new ApiError("METHOD_NOT_ALLOWED"), { Allow: "GET" });

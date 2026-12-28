@@ -47,6 +47,27 @@ test("JSON parsing accepts valid JSON and rejects invalid or non-JSON bodies", a
 
 test("JSON body limits cover declared size and streamed UTF-8 bytes", async () => {
   await expect(readJson(jsonRequest("{}", { "Content-Type": "application/json", "Content-Length": "100" }), 5))
-    .rejects.toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
-  await expect(readJson(jsonRequest('"🌟"'), 5)).rejects.toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+    .rejects.toMatchObject({
+      status: 413,
+      code: "PAYLOAD_TOO_LARGE",
+      details: { field: "body", limit: 5, bytes: 100 },
+    });
+  let hugeHeaderError = null;
+  try {
+    await readJson(jsonRequest("{}", { "Content-Type": "application/json", "Content-Length": "9".repeat(400) }), 5);
+  } catch (error) {
+    hugeHeaderError = error;
+  }
+  expect(hugeHeaderError).toMatchObject({
+    status: 413,
+    code: "PAYLOAD_TOO_LARGE",
+    details: { field: "body", limit: 5 },
+  });
+  expect("bytes" in hugeHeaderError.details).toBe(false);
+  await expect(readJson(jsonRequest('"🌟"'), 5))
+    .rejects.toMatchObject({
+      status: 413,
+      code: "PAYLOAD_TOO_LARGE",
+      details: { field: "body", limit: 5, bytes: 6 },
+    });
 });
