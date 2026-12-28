@@ -62,6 +62,14 @@ export async function readJson(request, maxBytes = MAX_JSON_BYTES) {
   }
 }
 
+export function logServerError(method, error) {
+  const safe = error instanceof ApiError ? error : new ApiError("INTERNAL_ERROR");
+  if (safe.status >= 500) {
+    console.error(JSON.stringify({ event: "http.error", method, status: safe.status, code: safe.code }));
+  }
+  return safe;
+}
+
 export function createRequestHandler({ isDatabaseReady, handleProductRequest }) {
   return async function handleRequest(request, peerAddress) {
     try {
@@ -76,7 +84,7 @@ export function createRequestHandler({ isDatabaseReady, handleProductRequest }) 
       if (!(await isDatabaseReady())) throw new ApiError("DATABASE_UNAVAILABLE");
       return successResponse({ status: "ready" });
     } catch (error) {
-      return errorResponse(error);
+      return errorResponse(logServerError(request.method, error));
     }
   };
 }

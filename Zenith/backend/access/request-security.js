@@ -1,6 +1,6 @@
 import { ApiError } from "../contracts/errors.js";
 import { normalizeRoomCode, roles, validateName } from "../contracts/model.js";
-import { errorResponse, readJson } from "../http.js";
+import { errorResponse, logServerError, readJson } from "../http.js";
 import { hasFields, isRecoveryProof, isRecoverySetup, isValidSecret } from "./credentials.js";
 import { createAccessLimiter } from "./rate-limit.js";
 
@@ -75,7 +75,7 @@ export function createRequestSecurity({ allowedOrigins, limiter = createAccessLi
       if (error instanceof ApiError && error.code === "UNAUTHORIZED") {
         return errorResponse(new ApiError("UNAUTHORIZED"));
       }
-      return errorResponse(error);
+      return errorResponse(logServerError(request.method, error));
     }
   }
 
