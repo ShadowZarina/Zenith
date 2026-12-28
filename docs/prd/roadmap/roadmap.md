@@ -13,7 +13,7 @@ Build a persistent, accountless Zenith universe that can be opened across device
 | [PRD](../README.md) | Product behavior and agreed scope |
 | [Backend and persistence plan](../../plans/backend/backend-persistence/backend-persistence-plan.md) | Backend architecture, API/data contracts and backend phases |
 | [Frontend shell plan](../../plans/frontend/frontend-shell-plan.md) | Initial application structure, navigation, fixture-backed placeholders and integration points |
-| [P0 implementation slices](../phases/p0-frontend-shell/slices.md) | Delegation packets, dependencies, ownership and acceptance criteria for the shell |
+| P0 implementation slices (removed; shell code lives in `Zenith/frontend/`) | Historical shell delegation packet (archived/removed) |
 | [B1 Backend foundation](../../plans/backend/backend-persistence/phases/b1-backend-foundation/slices.md) | Bun API, MongoDB and shared contracts |
 | [B1 implementation handoff](../../plans/backend/backend-persistence/phases/b1-backend-foundation/handoff.md) | P0's actual integration interfaces and B1 continuation packet |
 | [B2 Universe access](../../plans/backend/backend-persistence/phases/b2-universe-access/slices.md) | Credentials, scoped sessions and authorized reads |
@@ -25,6 +25,7 @@ Build a persistent, accountless Zenith universe that can be opened across device
 | [Frontend feature integration plan](../../plans/frontend/frontend-integration-plan.md) | Later frontend work incorporating backend capabilities |
 | [DCISM deployment](../../setup-and-deployment/DCISM-DEPLOYMENT.md) | Local/staging/production configuration and hosting work |
 | [Slice planning and handoff template](slice-template.md) | Format for individual implementation and review assignments |
+| [Domain glossary](../../references/domain-glossary.md) | Shared Zenith vocabulary and retired wording |
 
 ## Phase overview
 
@@ -99,17 +100,24 @@ The orchestrator may use separate worktrees when explicitly authorized. Each imp
 
 ## Progress tracking
 
-The B2, B3 and B4 handoffs record the backend checkpoints. The latest local suite passed 124 tests across 23 files. The [shared isolated MongoDB suite](../../plans/backend/backend-persistence/phases/b4-graph-persistence/handoff.md#isolated-mongodb-results) passed 6 tests with 100 assertions on December 28, 2026. Both runs used in-process HTTP requests and simulated cookies.
+The B2, B3 and B4 handoffs record the earlier backend checkpoints. Prior to B5 live frontend-to-backend wiring, the latest local suite passed **74 frontend tests across 14 files (587 assertions)** and **145 backend tests across 24 files (1,430 assertions)** (`bun run test && bun run build`, exit code 0). The [shared isolated MongoDB suite](../../plans/backend/backend-persistence/phases/b4-graph-persistence/handoff.md#isolated-mongodb-results) passed **6 tests with 100 assertions** on December 28, 2026; a re-run against real MongoDB 8.0.38 is planned after Priority 3 / B5 changes. Both earlier runs used in-process HTTP requests and simulated cookies.
+
+Completed **Priority 1 and Priority 2 hardening rounds** (covered by the local suite above):
+- Kept 1 standalone MongoDB 8.0.38 document per universe with `schemaVersion: 2`, field projections, and targeted atomic `updateOne` graph saves with growth-save `writeFence` serialization.
+- Added optional persisted `star.color`, per-system autosave queue with `editVersions`, and `ConflictDialog` `serverFetchFailed` safety.
+- Added session-first `#/u/...` deep-link boot, non-destructive `#` back navigation, `SharingDrawer` secret hygiene, frontend/backend validation parity, viewer-cap and rate-limit structured logs, and the simpler recovery rotation rule.
+
+**Priority 3 Tier A hardening** (verified in the local suite above): Argon2id future-proofing, resilient deletion sweep, shutdown timeout, `universe_state` startup index check, sanitized 500/503 logs across all mounted routes, and the shared [domain glossary](../../references/domain-glossary.md).
 
 | Phase | Implementation | Independent review | Verification | Integration |
 | --- | --- | --- | --- | --- |
-| P0 | Code written | Pending | Pending | Pending |
-| P1 | Complete | Human review approved | 52 local and 2 isolated MongoDB tests passed | Storage boundary verified on the test database |
-| P2 | [Access routes implemented](../../plans/backend/backend-persistence/phases/b2-universe-access/handoff.md) | B2.1.1 and B2.4.1 approved | 104 local tests passed at B2 | Isolated creation and key exchange passed. Proxy and browser checks pending |
-| P3 | [Lifecycle routes implemented](../../plans/backend/backend-persistence/phases/b3-access-lifecycle/handoff.md) | Pending | 112 local tests passed at B3 | Isolated recovery, revocation and deletion passed. Scheduled worker and B6 socket checks pending |
-| P4 | [Hierarchy and graph routes implemented](../../plans/backend/backend-persistence/phases/b4-graph-persistence/handoff.md) | Pending | 124 local tests passed at B4 | Isolated competing saves, reopening and cleanup resumption passed. Scheduled cleanup pending |
-| P5 | Pending | Pending | Pending | Pending |
-| P6 | Pending | Pending | Pending | Pending |
-| P7 | Pending | Pending | Pending | Pending |
+| P0 | Code written | Pending | Included in 74 frontend tests (14 files, 587 assertions) prior to B5 | Pending |
+| P1 | Complete | Human review approved | 52 local (at B1) and 2 isolated MongoDB tests passed | Storage boundary verified on the test database |
+| P2 | [Access routes implemented](../../plans/backend/backend-persistence/phases/b2-universe-access/handoff.md) | B2.1.1 and B2.4.1 approved | 104 local tests at B2; now in 145 backend tests (24 files, 1,430 assertions) | Isolated creation and key exchange passed (Dec 28, 2026). Proxy and browser checks pending |
+| P3 | [Lifecycle routes implemented](../../plans/backend/backend-persistence/phases/b3-access-lifecycle/handoff.md) | Pending | 112 local tests at B3; now in 145 backend tests (24 files, 1,430 assertions) | Isolated recovery, revocation and deletion passed (Dec 28, 2026). Scheduled worker and B6 socket checks pending |
+| P4 | [Hierarchy and graph routes implemented](../../plans/backend/backend-persistence/phases/b4-graph-persistence/handoff.md) | Pending | 124 local tests at B4; now in 145 backend tests (24 files, 1,430 assertions) | Isolated competing saves, reopening and cleanup resumption passed (Dec 28, 2026). Scheduled cleanup pending |
+| P5 (B5) | Pending | Pending | Pending | Pending |
+| P6 (B6) | Pending | Pending | Pending | Pending |
+| P7 (B7) | Pending | Pending | Pending | Pending |
 
 Human review is mandatory before agent-run tests, builds, linting, development servers or other execution. Browser/E2E testing requires separate explicit approval. The exact instruction for general verification is **“Human review approved; run verification.”**
