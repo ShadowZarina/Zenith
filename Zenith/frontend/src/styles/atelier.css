@@ -1672,10 +1672,14 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
 .cosmos-card.is-flow-card {
   position: relative;
   transform: none;
+  transition:
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
 }
 
 .cosmos-card.is-flow-card:hover {
-  transform: translateY(-2px);
+  transform: none;
 }
 
 .cosmos-card-top {

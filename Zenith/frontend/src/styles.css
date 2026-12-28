@@ -434,6 +434,24 @@
     0 10px 26px rgba(0, 0, 0, 0.42);
 }
 
+.react-flow__node-cosmos {
+  width: 228px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.react-flow__node-cosmos:focus-visible .cosmos-card {
+  outline: 2px solid var(--accent-iris);
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 3px var(--bg-canvas),
+    0 0 0 7px rgba(185, 176, 228, 0.16),
+    0 14px 36px rgba(0, 0, 0, 0.46);
+}
+
 .react-flow__node-toolbar {
   z-index: var(--z-toolbar);
 }
