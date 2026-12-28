@@ -7,14 +7,14 @@
   "engines": { "bun": ">=1.4.5" },
   "workspaces": ["Zenith/frontend", "Zenith/backend"],
   "scripts": {
-    "dev": "node --no-env-file scripts/workspace.js dev",
-    "start": "node --no-env-file scripts/workspace.js dev",
-    "build": "node --no-env-file scripts/workspace.js build",
-    "test": "node --no-env-file scripts/workspace.js test",
-    "test:frontend": "node --no-env-file scripts/workspace.js test:frontend",
-    "test:backend": "node --no-env-file scripts/workspace.js test:backend",
-    "test:backend:integration": "node --no-env-file scripts/workspace.js test:backend:integration",
-    "backend:start": "node --no-env-file scripts/workspace.js backend:start",
-    "backend:indexes": "node --no-env-file scripts/workspace.js backend:indexes"
+    "dev": "bun --no-env-file scripts/workspace.js dev",
+    "start": "bun --no-env-file scripts/workspace.js dev",
+    "build": "bun --no-env-file scripts/workspace.js build",
+    "test": "bun --no-env-file scripts/workspace.js test",
+    "test:frontend": "bun --no-env-file scripts/workspace.js test:frontend",
+    "test:backend": "bun --no-env-file scripts/workspace.js test:backend",
+    "test:backend:integration": "bun --no-env-file scripts/workspace.js test:backend:integration",
+    "backend:start": "bun --no-env-file scripts/workspace.js backend:start",
+    "backend:indexes": "bun --no-env-file scripts/workspace.js backend:indexes"
   }
 }
