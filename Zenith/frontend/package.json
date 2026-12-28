@@ -4,7 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/newsreader": "^6.0.0",
     "@xyflow/react": "^12.9.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
