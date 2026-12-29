@@ -14,11 +14,28 @@ function endToEndHeaders(original) {
   return headers;
 }
 
-export function createApiProxy(fetchUpstream = fetch) {
+function nowMs() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function safeLog(onLog, line) {
+  if (typeof onLog !== "function") return;
+  try {
+    onLog(line);
+  } catch {
+    // Logging must never break proxy responses.
+  }
+}
+
+export function createApiProxy(fetchUpstream = fetch, { onLog } = {}) {
   return async function proxyApiRequest(request) {
+    const startedAt = nowMs();
     const incomingUrl = new URL(request.url);
+    const pathname = incomingUrl.pathname;
     const upstreamUrl = new URL(stagingApi);
-    upstreamUrl.pathname = incomingUrl.pathname;
+    upstreamUrl.pathname = pathname;
     upstreamUrl.search = incomingUrl.search;
 
     const headers = endToEndHeaders(request.headers);
@@ -38,12 +55,20 @@ export function createApiProxy(fetchUpstream = fetch) {
         proxy: false,
         decompress: false,
       });
+      const durationMs = Math.max(0, Math.round(nowMs() - startedAt));
+      let line = `[api] ${request.method} ${pathname} -> ${upstream.status} (${durationMs}ms)`;
+      if (upstream.status === 401 || upstream.status === 403 || upstream.status >= 400) {
+        line += ` origin=${request.headers.get("origin") || "(none)"}`;
+      }
+      safeLog(onLog, line);
       return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,
         headers: endToEndHeaders(upstream.headers),
       });
     } catch {
+      const durationMs = Math.max(0, Math.round(nowMs() - startedAt));
+      safeLog(onLog, `[api] ${request.method} ${pathname} -> 502 (${durationMs}ms) tunnel unreachable`);
       return Response.json({
         error: { code: "API_UNAVAILABLE", message: "The staging API is unreachable. Check the SSH tunnel." },
       }, { status: 502, headers: { "Cache-Control": "no-store" } });

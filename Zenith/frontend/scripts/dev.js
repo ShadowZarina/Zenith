@@ -1,7 +1,7 @@
 import page from "../index.html";
 import { createApiProxy } from "./api-proxy.js";
 
-const proxyApi = createApiProxy();
+const proxyApi = createApiProxy(undefined, { onLog: (line) => console.log(line) });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
