@@ -133,6 +133,14 @@ function CosmosZoomBar({ fitSignal = 0 }) {
   );
 }
 
+export function selectDraggedCosmosNode(node, selectItem, closeMenu) {
+  if (node?.id) {
+    selectItem?.(node.id, { openMobileSheet: false });
+    return;
+  }
+  closeMenu?.();
+}
+
 /**
  * Spatial React Flow stage for Universe (Galaxy cards) and Galaxy (Star system cards).
  * Cards are freely movable (cosmetic localStorage layout per universe); connections
@@ -237,10 +245,10 @@ export function CosmosStage({
     return null;
   }, [starCountsByGalaxy, starCountsBySystem, systems]);
 
-  const handleSelectItem = useCallback((id) => {
+  const handleSelectItem = useCallback((id, options) => {
     setMenu(null);
-    if (isGalaxyLevel) onSelectSystem?.(id);
-    else onSelectGalaxy?.(id);
+    if (isGalaxyLevel) onSelectSystem?.(id, options);
+    else onSelectGalaxy?.(id, options);
   }, [isGalaxyLevel, onSelectGalaxy, onSelectSystem]);
 
   const handleEnterItem = useCallback((id, origin) => {
@@ -437,7 +445,7 @@ export function CosmosStage({
       nodeTypes={cosmosNodeTypes}
       onNodesChange={handleNodesChange}
       onNodeClick={(_, node) => handleSelectItem(node.id)}
-      onNodeDragStart={() => setMenu(null)}
+      onNodeDragStart={(_, node) => selectDraggedCosmosNode(node, handleSelectItem, () => setMenu(null))}
       onNodeDragStop={handleNodeDragStop}
       onPaneClick={() => {
         setMenu(null);

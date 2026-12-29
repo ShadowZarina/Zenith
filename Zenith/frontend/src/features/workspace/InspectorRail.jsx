@@ -50,6 +50,52 @@ function getUnloadedSystemHint(loadState, isViewingActiveSystem) {
   return "Snapshot not loaded yet — open this system to load its stars and connections.";
 }
 
+export function resolveInspectorSelection({
+  canvasLevel = "universe",
+  activeGalaxy = null,
+  activeSystem = null,
+  selectedStar = null,
+  selectedConnection = null,
+  selectedGalaxy = null,
+  selectedSystem = null,
+} = {}) {
+  const isViewingSelectedGalaxy = Boolean(
+    selectedGalaxy
+    && (canvasLevel === "galaxy" || canvasLevel === "system")
+    && selectedGalaxy.id === activeGalaxy?.id,
+  );
+  const isViewingSelectedSystem = Boolean(
+    selectedSystem
+    && canvasLevel === "system"
+    && selectedSystem.id === activeSystem?.id,
+  );
+  const showSelectedGalaxyCard = Boolean(
+    !selectedStar && !selectedConnection && selectedGalaxy && !isViewingSelectedGalaxy,
+  );
+  const showSelectedSystemCard = Boolean(
+    !selectedStar && !selectedConnection && !showSelectedGalaxyCard && selectedSystem && !isViewingSelectedSystem,
+  );
+  const hasSelection = Boolean(
+    selectedStar || selectedConnection || showSelectedGalaxyCard || showSelectedSystemCard,
+  );
+  const headerTitle = selectedStar
+    ? selectedStar.name
+    : selectedConnection
+      ? "Connection"
+      : showSelectedGalaxyCard
+        ? selectedGalaxy.name
+        : showSelectedSystemCard
+          ? selectedSystem.name
+          : "Inspector";
+
+  return {
+    showSelectedGalaxyCard,
+    showSelectedSystemCard,
+    hasSelection,
+    headerTitle,
+  };
+}
+
 export function InspectorRail({
   open = true,
   mobileSheet = "peek",
@@ -184,17 +230,20 @@ export function InspectorRail({
     };
   }, [targetSystem, graphs, revisions, countState, systemLoadState]);
 
-  const hasSelection = Boolean(selectedStar || selectedConnection || selectedGalaxy || selectedSystem);
-
-  const headerTitle = selectedStar
-    ? selectedStar.name
-    : selectedConnection
-      ? "Connection"
-      : selectedGalaxy
-        ? selectedGalaxy.name
-        : selectedSystem
-          ? selectedSystem.name
-          : "Inspector";
+  const {
+    showSelectedGalaxyCard,
+    showSelectedSystemCard,
+    hasSelection,
+    headerTitle,
+  } = resolveInspectorSelection({
+    canvasLevel,
+    activeGalaxy,
+    activeSystem,
+    selectedStar,
+    selectedConnection,
+    selectedGalaxy,
+    selectedSystem,
+  });
 
   function handleStarNameChange(value) {
     setStarNameDraft(value);
@@ -523,7 +572,7 @@ export function InspectorRail({
                 />
               </div>
             </>
-          ) : selectedGalaxy && galaxyStats ? (
+          ) : showSelectedGalaxyCard && galaxyStats ? (
             <div className="inspector-empty">
               <div>
                 <span className="rail-kicker">Galaxy</span>
@@ -560,7 +609,7 @@ export function InspectorRail({
                 Card position is cosmetic and saved on this device. Galaxies cannot be connected.
               </p>
             </div>
-          ) : selectedSystem && systemStats ? (
+          ) : showSelectedSystemCard && systemStats ? (
             <div className="inspector-empty">
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

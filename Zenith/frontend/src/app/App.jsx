@@ -100,6 +100,16 @@ export function resolveActiveNotice(runtimeNotice, activeSystemId) {
   return runtimeNotice.bySystem?.[activeSystemId] ?? null;
 }
 
+export function resolveWorkspaceCardSelection(selection, galaxies = [], systems = []) {
+  const selectedGalaxy = selection?.type === "galaxy"
+    ? galaxies.find((g) => g.id === selection.id) ?? null
+    : null;
+  const selectedSystem = selection?.type === "system"
+    ? systems.find((s) => s.id === selection.id) ?? null
+    : null;
+  return { selectedGalaxy, selectedSystem };
+}
+
 export async function readViewerAccess(access, universeId) {
   const current = await access.getCurrentSession();
   if (current?.role !== "owner" || current.universe?.id !== universeId) {
@@ -939,7 +949,7 @@ export function App() {
         systemId: null,
       },
     });
-    setSelection({ type: "galaxy", id: freshSeed.galaxies[0]?.id ?? null });
+    setSelection({ type: null, id: null });
     triggerWarpEnter("in");
     clearAllNotices();
     setSessionBootDone(true);
@@ -1017,11 +1027,7 @@ export function App() {
       grants: grants ?? [],
       navigation: nextNav,
     });
-    setSelection(
-      nextNav.screen === "universe"
-        ? { type: "galaxy", id: uni.galaxies[0]?.id ?? null }
-        : { type: null, id: null },
-    );
+    setSelection({ type: null, id: null });
     triggerWarpEnter("in");
     clearAllNotices();
     setSessionBootDone(true);
@@ -1199,9 +1205,7 @@ export function App() {
         if (parsed.systemId) {
           dispatch({ type: "navigate", destination: { type: "open-system", id: parsed.systemId } });
         }
-        if (parsed.screen === "universe" && seedRef.current.galaxies[0]) {
-          setSelection({ type: "galaxy", id: seedRef.current.galaxies[0].id });
-        }
+        setSelection({ type: null, id: null });
       }
     }
     setBootRetrying(false);
@@ -1784,9 +1788,7 @@ export function App() {
     }
     if (isEntry) {
       dispatch({ type: "navigate", destination: { type: "enter" } });
-      if (stateRef.current.galaxies[0]) {
-        setSelection({ type: "galaxy", id: stateRef.current.galaxies[0].id });
-      }
+      setSelection({ type: null, id: null });
     }
   }, [isEntry, navigateLevel]);
 
@@ -1890,12 +1892,11 @@ export function App() {
   const selectedConnection = selection.type === "edge"
     ? activeGraph.connections.find((c) => c.id === selection.id) ?? null
     : null;
-  const selectedGalaxy = selection.type === "galaxy"
-    ? state.galaxies.find((g) => g.id === selection.id) ?? null
-    : activeGalaxy;
-  const selectedSystem = selection.type === "system"
-    ? state.systems.find((s) => s.id === selection.id) ?? null
-    : activeSystem;
+  const { selectedGalaxy, selectedSystem } = resolveWorkspaceCardSelection(
+    selection,
+    state.galaxies,
+    state.systems,
+  );
 
   const universeDataForLab = useMemo(() => ({
     universe: state.universe,
@@ -2157,9 +2158,9 @@ export function App() {
                       canEdit={effectiveCanEdit}
                       minimalChrome
                       selectedStar={selection.type === "star" ? selection.id : null}
-                      onSelectStar={(id) => {
+                      onSelectStar={(id, options) => {
                         setSelection({ type: "star", id });
-                        if (isMobileLayout) setMobileSheet("peek");
+                        if (isMobileLayout && options?.openMobileSheet !== false) setMobileSheet("peek");
                       }}
                       selectedEdge={selection.type === "edge" ? selection.id : null}
                       onSelectEdge={(id) => {
@@ -2203,17 +2204,17 @@ export function App() {
                       disableInnerWarp
                       canEdit={canEdit}
                       hideLevelHint={activeBackendState !== "ready"}
-                      onSelectGalaxy={(galaxyId) => {
+                      onSelectGalaxy={(galaxyId, options) => {
                         setSelection({ type: "galaxy", id: galaxyId });
-                        if (isMobileLayout) setMobileSheet("peek");
+                        if (isMobileLayout && options?.openMobileSheet !== false) setMobileSheet("peek");
                       }}
                       onEnterGalaxy={(galaxyId, origin) => {
                         navigateLevel({ level: "galaxy", galaxyId, origin });
                       }}
                       onAddGalaxy={() => setCreateDialog({ open: true, kind: "galaxy" })}
-                      onSelectSystem={(systemId) => {
+                      onSelectSystem={(systemId, options) => {
                         setSelection({ type: "system", id: systemId });
-                        if (isMobileLayout) setMobileSheet("peek");
+                        if (isMobileLayout && options?.openMobileSheet !== false) setMobileSheet("peek");
                       }}
                       onEnterSystem={(systemId, origin) => {
                         navigateLevel({

@@ -118,6 +118,17 @@ Connect one owner and one viewer with independent sessions. Observe a save, a co
 
 **Verification after approval** — Run the approved backend and frontend unit suites through `scripts/workspace.js`. Obtain separate browser and environment approval for the two-client demonstration. Leave hosted acceptance to B7.
 
+## Deferred feature candidate from B5 UX testing (Item 4)
+
+Recorded from `docs/scratch.txt` and `docs/plans/frontend/scratch-fixes-plan.md` (2026-12-29) for scoping when B6 planning opens — **not yet part of the approved B6.1–B6.4 slice contracts above**:
+
+- **Accountless session display names (`[Adjective] [Noun]` + color dot):** Generate safe, server-assigned display names from curated wordlists on each 7-day browser session grant (and client-side in sandbox) so people in the same universe can tell sessions apart. Expose only the caller's own name (or explicit non-sensitive presence labels) to stay aligned with `docs/decisions/2026-12-29-honest-live-mode-ui.md` — never expose other sessions' tokens, keys, or raw grant lists.
+- **Live "who is moving that thing" editing pill:** Requires widening B6's current committed-revision-only WebSocket contract (`GET /api/live`) to carry throttled, in-memory-only ephemeral presence frames (e.g., `star.moving` / `star.editing`, auto-cleared on release, disconnect, or timeout; never persisted to MongoDB).
+- **Current architectural notes to decide during B6 scoping:**
+  - Only the `owner` role can edit today (`viewer` is read-only; multiple tabs/devices can open the same owner key).
+  - Outer galaxy and star system card positions live only in per-device `localStorage` (`zenith.cosmos-layout.v1:<universeId>`), not MongoDB — only **star** positions inside a star system are shared.
+  - Re-check `docs/plans/backend/backend-persistence/phases/b1-backend-foundation/contracts.md` and `docs/references/domain-glossary.md` before adding presence frames or display names to the contract.
+
 ## Exit and handoff
 
 Hand B7 the upgrade and proxy requirements, actual connection limits, revision evidence and unresolved hosting questions. Record whether the demonstration used local or hosted endpoints.

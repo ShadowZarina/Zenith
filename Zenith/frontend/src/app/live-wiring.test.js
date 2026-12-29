@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { buildSystemMetricsMaps, readViewerAccess, requestJoin, resolveActiveNotice } from "./App.jsx";
+import {
+  buildSystemMetricsMaps,
+  readViewerAccess,
+  requestJoin,
+  resolveActiveNotice,
+  resolveWorkspaceCardSelection,
+} from "./App.jsx";
 import { getViewerJoinMessage } from "../features/access/ViewerJoinDialog.jsx";
 
 describe("viewer switches", () => {
@@ -193,5 +199,40 @@ describe("resolveActiveNotice", () => {
     expect(resolveActiveNotice(noticeState, "sys-other")).toBe(sessionNotice);
     expect(resolveActiveNotice(noticeState, null)).toBe(sessionNotice);
     expect(resolveActiveNotice(null, "sys-a")).toBeNull();
+  });
+});
+
+describe("resolveWorkspaceCardSelection", () => {
+  const galaxies = [{ id: "gal-1", name: "Core" }];
+  const systems = [{ id: "sys-1", name: "General", galaxyId: "gal-1" }];
+
+  test("does not fall back to active galaxy or system when no card is selected", () => {
+    expect(resolveWorkspaceCardSelection({ type: null, id: null }, galaxies, systems)).toEqual({
+      selectedGalaxy: null,
+      selectedSystem: null,
+    });
+    expect(resolveWorkspaceCardSelection({ type: "star", id: "s1" }, galaxies, systems)).toEqual({
+      selectedGalaxy: null,
+      selectedSystem: null,
+    });
+    expect(resolveWorkspaceCardSelection({ type: "edge", id: "e1" }, galaxies, systems)).toEqual({
+      selectedGalaxy: null,
+      selectedSystem: null,
+    });
+  });
+
+  test("returns matching galaxy or system card when explicitly selected", () => {
+    expect(resolveWorkspaceCardSelection({ type: "galaxy", id: "gal-1" }, galaxies, systems)).toEqual({
+      selectedGalaxy: galaxies[0],
+      selectedSystem: null,
+    });
+    expect(resolveWorkspaceCardSelection({ type: "system", id: "sys-1" }, galaxies, systems)).toEqual({
+      selectedGalaxy: null,
+      selectedSystem: systems[0],
+    });
+    expect(resolveWorkspaceCardSelection({ type: "galaxy", id: "missing" }, galaxies, systems)).toEqual({
+      selectedGalaxy: null,
+      selectedSystem: null,
+    });
   });
 });

@@ -118,6 +118,13 @@ function CanvasZoomBar({ fitViewSignal = 0 }) {
   );
 }
 
+export function selectDraggedStarNode(node, selectStar, closeMenu, { isConnecting = false } = {}) {
+  closeMenu?.();
+  if (!isConnecting && node?.id) {
+    selectStar?.(node.id, { openMobileSheet: false });
+  }
+}
+
 export function CanvasPrototype({
   graph,
   dispatchGraph,
@@ -442,7 +449,12 @@ export function CanvasPrototype({
           }}
           onPaneClick={() => { state.clearSelection(); setMenu(null); }}
           onMoveStart={() => setMenu(null)}
-          onNodeDragStart={() => setMenu(null)}
+          onNodeDragStart={(_, node) => selectDraggedStarNode(
+            node,
+            state.selectStar,
+            () => setMenu(null),
+            { isConnecting: Boolean(source) },
+          )}
           onNodeDragStop={() => { if (canEdit) onMoveCommit?.(); }}
           nodesDraggable={canEdit}
           nodesConnectable={false}

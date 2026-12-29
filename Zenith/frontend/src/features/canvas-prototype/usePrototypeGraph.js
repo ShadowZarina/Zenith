@@ -165,13 +165,13 @@ export function usePrototypeGraph(graph, dispatchGraph, canEdit, options = {}) {
     emitMessage("Connection removed.");
   }, [canEdit, dispatch, selectedEdge, isEdgeControlled, emitMessage]);
 
-  const selectStar = useCallback((id) => {
+  const selectStar = useCallback((id, selectOptions) => {
     if (canEdit && activeConnectingFrom) {
       chooseTarget(id);
       return;
     }
     if (onSelectStarRef.current) {
-      onSelectStarRef.current(id);
+      onSelectStarRef.current(id, selectOptions);
     } else {
       if (!isStarControlled) setInternalSelectedStar(id);
       if (!isEdgeControlled) setInternalSelectedEdge(null);
