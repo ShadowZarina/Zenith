@@ -4,7 +4,7 @@
 
 > Source paths beginning with `backend/` are relative to the repository's `Zenith/` application directory. Run current B1 unit checks from the repository root with `bun --no-env-file scripts/workspace.js test:backend`. Use the separate integration command only for an approved isolated database.
 
-Sources: [roadmap](../../../../../prd/roadmap/roadmap.md), [backend plan](../../backend-persistence-plan.md), [PRD architecture](../../../../../prd/architecture.md), [deployment guide](../../../../../setup-and-deployment/DCISM-DEPLOYMENT.md), and [P0 slices](../../../../../prd/phases/p0-frontend-shell/slices.md).
+Sources: [roadmap](../../../../../prd/roadmap/roadmap.md), [backend plan](../../backend-persistence-plan.md), [PRD architecture](../../../../../prd/architecture.md), [staging quickstart](../../../../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md), and [P0 slices](../../../../../prd/phases/p0-frontend-shell/slices.md).
 
 ## Phase outcome
 

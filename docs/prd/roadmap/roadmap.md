@@ -23,7 +23,7 @@ Build a persistent, accountless Zenith universe that can be opened across device
 | [B6 Live viewing](../../plans/backend/backend-persistence/phases/b6-live-viewing/slices.md) | Authenticated subscriptions, committed updates and reconnects |
 | [B7 Staging acceptance](../../plans/backend/backend-persistence/phases/b7-staging-acceptance/slices.md) | DCISM readiness, two-device acceptance and handoff |
 | [Frontend feature integration plan](../../plans/frontend/frontend-integration-plan.md) | Later frontend work incorporating backend capabilities |
-| [DCISM deployment](../../setup-and-deployment/DCISM-DEPLOYMENT.md) | Local/staging/production configuration and hosting work |
+| [DCISM staging quickstart](../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md) | Staging startup, SSH tunnel, and local proxy workflow |
 | [Slice planning and handoff template](slice-template.md) | Format for individual implementation and review assignments |
 | [Domain glossary](../../references/domain-glossary.md) | Shared Zenith vocabulary and retired wording |
 

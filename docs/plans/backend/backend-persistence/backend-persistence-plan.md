@@ -8,7 +8,7 @@ Turn the existing canvas prototype into a persistent, accountless universe that 
 
 The first demonstration should answer three questions: can we reliably save a constellation, safely reopen or share it, and show a committed change on another device without reloading the page?
 
-The scope follows the [product brief](../../../prd/README.md), [architecture](../../../prd/architecture.md), [technical features](../../../prd/technical-features.md), and [DCISM deployment guide](../../../setup-and-deployment/DCISM-DEPLOYMENT.md). The [P0 canvas handoff](../../../prd/phases/p0-frontend-shell/handoff.md) remains the starting point for graph interactions.
+The scope follows the [product brief](../../../prd/README.md), [architecture](../../../prd/architecture.md), [technical features](../../../prd/technical-features.md), and [DCISM staging quickstart](../../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md). The [P0 canvas handoff](../../../prd/phases/p0-frontend-shell/handoff.md) remains the starting point for graph interactions.
 
 ## 1. Architecture overview
 

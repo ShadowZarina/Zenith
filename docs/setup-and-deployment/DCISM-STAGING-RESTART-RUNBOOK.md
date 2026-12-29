@@ -16,7 +16,7 @@ Use this checklist whenever you push changes to `origin main` on GitHub and need
 | PID file | `~/.config/zenith/staging-api.pid` |
 | Public health | `https://zenith-staging.dcism.org/api/health` |
 
-For first-time setup see [DCISM-STAGING-QUICKSTART.md](DCISM-STAGING-QUICKSTART.md). For broader release rules see [DCISM-DEPLOYMENT.md](DCISM-DEPLOYMENT.md).
+For first-time setup see [DCISM-STAGING-QUICKSTART.md](DCISM-STAGING-QUICKSTART.md).
 
 ---
 

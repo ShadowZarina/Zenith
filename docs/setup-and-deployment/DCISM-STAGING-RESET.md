@@ -74,6 +74,6 @@ Preview untracked leftovers with `git clean -nd` if needed. Review any removal i
 
 ## Continue after source review and approval
 
-Use the approved root lockfile and follow the [deployment guide](DCISM-DEPLOYMENT.md) for installation and build. The running staging Custom App uses port 20366. Keep the checkout and build inside the selected application layout.
+Use the approved root lockfile (`bun install --frozen-lockfile`) and build (`bun --no-env-file scripts/workspace.js build`) inside the staging checkout. The running staging Custom App uses port 20366. Keep the checkout and build inside the selected application layout.
 
 Use the [quickstart](DCISM-STAGING-QUICKSTART.md) for the staging process and health checks. A Git reset or fresh clone leaves MongoDB intact. Follow [MongoDB setup](DCISM-MONGODB-SETUP.md) for the separately authorized database checks.

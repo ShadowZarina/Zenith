@@ -88,7 +88,7 @@ The B1 shared contracts document is `docs/plans/backend/backend-persistence/phas
 - [P0 implementation handoff](../../../../../prd/phases/p0-frontend-shell/handoff.md) and actual source modules above.
 - [B1 slices](slices.md), [backend and persistence plan](../../backend-persistence-plan.md), and [PRD architecture](../../../../../prd/architecture.md).
 - [Roadmap](../../../../../prd/roadmap/roadmap.md), including the end-user testing checkpoints.
-- [DCISM deployment guide](../../../../../setup-and-deployment/DCISM-DEPLOYMENT.md), especially the proposed backend topology.
+- [DCISM staging quickstart](../../../../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md) and [restart runbook](../../../../../setup-and-deployment/DCISM-STAGING-RESTART-RUNBOOK.md).
 - The repository's `AGENTS.md` and applicable project skills/workflows. Use official Bun and MongoDB documentation to check APIs and version requirements.
 
 ## Verification and review

@@ -6,7 +6,7 @@
 
 Confirm that local development and hosted staging use the same DCISM backend. Demonstrate a complete two-device workflow and record the evidence for a release decision.
 
-Use the [staging quickstart](../../../../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md), [deployment guide](../../../../../setup-and-deployment/DCISM-DEPLOYMENT.md) and [MongoDB setup](../../../../../setup-and-deployment/DCISM-MONGODB-SETUP.md). The earlier health-only checks establish a baseline. Recheck the actual release candidate. The deployment operator owns remote changes. Home approves the target, test data and each verification activity. B7.1 can start early. B7.2.1 follows B5 implementation and precedes the hosted B5.6.1 demonstration. B7.2.2 follows B6. Final acceptance needs B1–B6.
+Use the [staging quickstart](../../../../../setup-and-deployment/DCISM-STAGING-QUICKSTART.md), [restart runbook](../../../../../setup-and-deployment/DCISM-STAGING-RESTART-RUNBOOK.md) and [MongoDB setup](../../../../../setup-and-deployment/DCISM-MONGODB-SETUP.md). The earlier health-only checks establish a baseline. Recheck the actual release candidate. The deployment operator owns remote changes. Home approves the target, test data and each verification activity. B7.1 can start early. B7.2.1 follows B5 implementation and precedes the hosted B5.6.1 demonstration. B7.2.2 follows B6. Final acceptance needs B1–B6.
 
 ## Slice map
 

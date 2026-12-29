@@ -75,7 +75,7 @@ Real-time transport and conflict detection address different problems. The initi
 
 ### Hosting
 
-Local development uses Bun hot reload and a proxy through SSH to the DCISM staging API. The hosted staging frontend shares that staging backend and data. Production uses separate backend configuration and data. See [DCISM deployment](../setup-and-deployment/DCISM-DEPLOYMENT.md) for hosting details.
+Local development uses Bun hot reload and a proxy through SSH to the DCISM staging API. The hosted staging frontend shares that staging backend and data. Production uses separate backend configuration and data. See [DCISM staging quickstart](../setup-and-deployment/DCISM-STAGING-QUICKSTART.md) for the staging process and SSH tunnel workflow.
 
 ## Open questions
 
