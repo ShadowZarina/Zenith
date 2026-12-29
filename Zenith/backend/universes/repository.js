@@ -1,6 +1,7 @@
 import { ApiError } from "../contracts/errors.js";
 import { collections, normalizeRoomCode, UNIVERSE_SCHEMA_VERSION, universeStates } from "../contracts/model.js";
 import { commitUniverseMutation } from "../db/universes.js";
+import { logDatabaseError } from "../http.js";
 
 export async function findActiveRoom(database, roomCode, { projection } = {}) {
   const normalized = normalizeRoomCode(roomCode);
@@ -12,7 +13,8 @@ export async function findActiveRoom(database, roomCode, { projection } = {}) {
     return await (projection
       ? database.collection(collections.universes).findOne(filter, { projection })
       : database.collection(collections.universes).findOne(filter));
-  } catch {
+  } catch (error) {
+    logDatabaseError("findActiveRoom", error);
     throw new ApiError("DATABASE_UNAVAILABLE");
   }
 }
@@ -29,6 +31,7 @@ export async function updateUniverse(database, load, prepare) {
       committed = await commitUniverseMutation(database, snapshot.universe, candidate);
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      logDatabaseError("commitUniverseMutation", error);
       throw new ApiError("DATABASE_UNAVAILABLE");
     }
     if (committed) return { universe: committed, result };

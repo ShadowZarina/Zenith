@@ -70,6 +70,18 @@ export function logServerError(method, error) {
   return safe;
 }
 
+export function logDatabaseError(op, error) {
+  const entry = {
+    event: "db.error",
+    op,
+    errorName: typeof error?.name === "string" ? error.name : "UnknownError",
+  };
+  if (typeof error?.code === "number") entry.mongoCode = error.code;
+  if (typeof error?.codeName === "string") entry.codeName = error.codeName;
+  if (error instanceof TypeError) entry.invariant = error.message;
+  console.error(JSON.stringify(entry));
+}
+
 export function createRequestHandler({ isDatabaseReady, handleProductRequest }) {
   return async function handleRequest(request, peerAddress) {
     try {

@@ -1,5 +1,6 @@
 import { ApiError } from "../contracts/errors.js";
 import { collections, UNIVERSE_SCHEMA_VERSION, universeStates } from "../contracts/model.js";
+import { logDatabaseError } from "../http.js";
 
 export const METADATA_ONLY_PROJECTION = Object.freeze({ galaxies: 0, systems: 0 });
 export const HIERARCHY_METADATA_PROJECTION = Object.freeze({
@@ -18,7 +19,8 @@ export async function findSessionUniverse(database, verifier, { projection } = {
     return await (projection
       ? database.collection(collections.universes).findOne(filter, { projection })
       : database.collection(collections.universes).findOne(filter));
-  } catch {
+  } catch (error) {
+    logDatabaseError("findSessionUniverse", error);
     throw new ApiError("DATABASE_UNAVAILABLE");
   }
 }

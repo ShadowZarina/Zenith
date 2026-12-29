@@ -4,7 +4,7 @@ import {
   MAX_UNIVERSE_CONTENT_BYTES, projectSystemSnapshot, systemUpdatedEvent,
 } from "../contracts/model.js";
 import { commitSystemGraphUpdate, measureSystemGraphBudget } from "../db/universes.js";
-import { readJson, successResponse } from "../http.js";
+import { logDatabaseError, readJson, successResponse } from "../http.js";
 import { prepareSave } from "./prepare-save.js";
 
 export async function saveSystem(database, request, systemId, onSystemUpdated) {
@@ -40,6 +40,7 @@ export async function saveSystem(database, request, systemId, onSystemUpdated) {
       });
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      logDatabaseError("commitSystemGraphUpdate", error);
       throw new ApiError("DATABASE_UNAVAILABLE");
     }
     if (updated) {
