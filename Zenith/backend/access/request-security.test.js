@@ -9,14 +9,15 @@ const localOrigin = "http://localhost:3000";
 const allowedOrigins = [origin, localOrigin];
 const headers = { Origin: origin, "X-Zenith-Request": "1", "Content-Type": "application/json" };
 const address = "192.0.2.1";
-const roomCode = "ABCDEF123456";
-const key = "A".repeat(43);
+const roomCode = "ABCDEF";
+const key = "A".repeat(22);
 const password = "  test password 🔭  ";
 const create = {
   creationAttemptId: "12345678-abcd-4abc-8abc-1234567890ab",
   name: "Orion",
   recovery: { kind: "code" },
 };
+const createWithDefaultViewer = { ...create, viewerAccess: "key" };
 const join = { roomCode, role: "owner", key };
 const recover = { roomCode, recovery: { kind: "code", code: key }, newRecovery: { kind: "password", password } };
 const accepted = () => successResponse({ accepted: true });
@@ -111,13 +112,16 @@ test("handlers receive canonical identifiers and names with the original credent
   };
   const setup = { kind: "password", password };
   await security.create(post({ ...create, creationAttemptId: create.creationAttemptId.toUpperCase(), name: "  Orion  " }), address, handler);
-  await security.create(post({ ...create, recovery: setup }), address, handler);
-  await security.join(post({ ...join, roomCode: " abcdef123456 " }), address, handler);
+  await security.create(post({ ...create, recovery: setup, viewerAccess: "public" }), address, handler);
+  await security.join(post({ ...join, roomCode: " abcdef " }), address, handler);
   await security.join(post({ ...join, role: "viewer" }), address, handler);
-  await security.recover(post({ ...recover, roomCode: "abcdef123456" }), address, handler);
+  await security.join(post({ roomCode, role: "viewer" }), address, handler);
+  await security.join(post({ roomCode, role: "viewer", key: "" }), address, handler);
+  await security.recover(post({ ...recover, roomCode: "abcdef" }), address, handler);
   await security.recover(post({ roomCode, recovery: setup, newRecovery: { kind: "code" } }), address, handler);
   expect(inputs).toEqual([
-    create, { ...create, recovery: setup }, join, { ...join, role: "viewer" },
+    createWithDefaultViewer, { ...create, recovery: setup, viewerAccess: "public" }, join, { ...join, role: "viewer" },
+    { roomCode, role: "viewer", key: "" }, { roomCode, role: "viewer", key: "" },
     recover, { roomCode, recovery: setup, newRecovery: { kind: "code" } },
   ]);
 });
@@ -134,6 +138,8 @@ test("strict shapes reject unknown, missing and mixed fields before any work", a
     ["create", { ...create, recovery: { kind: "password", password: "a".repeat(11) } }],
     ["create", { ...create, recovery: { kind: "password", password: "a".repeat(129) } }],
     ["create", { ...create, recovery: { kind: "password", password: password + "\ud800" } }],
+    ["create", { ...create, viewerAccess: "off" }],
+    ["create", { ...create, viewerAccess: "invalid" }],
     ["join", { ...join, extra: key }], ["join", { roomCode, role: "owner" }],
     ["join", { ...join, ["__proto__"]: { key } }],
     ["recover", { ...recover, newRecovery: { kind: "password", password, code: key } }],
@@ -153,8 +159,12 @@ test("invalid credentials, absent rooms and revoked access share a detail-free 4
   const security = createRequestSecurity({ allowedOrigins });
   const expected = { code: "UNAUTHORIZED", message: "Valid access is required." };
   for (const input of [
-    { ...join, roomCode: "invalid" }, { ...join, role: "editor" },
+    { ...join, roomCode: "invalid" }, { ...join, roomCode: "0BCDEF" }, { ...join, roomCode: "OBCDEF" },
+    { ...join, roomCode: "1BCDEF" }, { ...join, roomCode: "IBCDEF" }, { ...join, role: "editor" },
+    { ...join, key: "" }, { ...join, key: "A".repeat(43) },
     { ...join, key: key + "=" }, { ...join, key: null },
+    { roomCode, role: "viewer", key: "A".repeat(43) },
+    { roomCode, role: "viewer", key: null },
   ]) {
     const response = await security.join(post(input), address, accepted);
     expect(await expectError(response, 401, "UNAUTHORIZED")).toEqual(expected);

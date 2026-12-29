@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { ApiError } from "../contracts/errors.js";
 import {
-  permissionsForRole, projectUniverse, roles, UNIVERSE_SCHEMA_VERSION, universeStates,
+  permissionsForRole, projectUniverse, roles, UNIVERSE_SCHEMA_VERSION, universeStates, viewerAccessModes,
 } from "../contracts/model.js";
 import { insertUniverse } from "../db/universes.js";
 import { successResponse } from "../http.js";
 import { generateRoomCode, issueCredentials } from "../access/credentials.js";
 import { issueSession, sessionCookie } from "../access/session-service.js";
 
-export async function createUniverse(database, request, { creationAttemptId, name, recovery }) {
-  const { record, issuance } = await issueCredentials(recovery);
+export async function createUniverse(database, request, {
+  creationAttemptId, name, recovery, viewerAccess = viewerAccessModes.key,
+}) {
+  const { record, issuance } = await issueCredentials(recovery, viewerAccess);
   const now = new Date();
   const { candidate, token } = issueSession({
     _id: randomUUID(), schemaVersion: UNIVERSE_SCHEMA_VERSION, ...record,

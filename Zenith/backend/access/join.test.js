@@ -20,7 +20,7 @@ test("independent devices can join with the same owner key and with a viewer key
 test("unknown rooms, wrong roles, keys and deleting rooms receive the same denial", async () => {
   const { database, request, credentials, universe } = await accessFixture();
   const input = { roomCode: universe.roomCode, role: "owner", key: credentials.ownerKey };
-  for (const invalid of [{ roomCode: "FFFFFFFFFFFF" }, { role: "viewer" }, { key: credentials.viewerKey }]) {
+  for (const invalid of [{ roomCode: "ZZZZZZ" }, { role: "viewer" }, { key: credentials.viewerKey }]) {
     await expect(joinUniverse(database, request, { ...input, ...invalid })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   }
   database.records.get(universe.id).state = "deleting";
@@ -54,4 +54,24 @@ test("racing joins preserve both grants and repeated fence misses stop at three 
   };
   await expect(joinUniverse(database, request, input)).rejects.toMatchObject({ code: "CONFLICT" });
   expect(writes).toBe(3);
+});
+
+test("public universes accept keyless viewer joins and reject stale keys, and off mode denies viewers", async () => {
+  const { database, request, credentials, universe } = await accessFixture();
+  const record = database.records.get(universe.id);
+  record.viewerAccess = "public";
+  record.credentials.viewer = { verifier: null, version: 2 };
+  const joined = await joinUniverse(database, request, { roomCode: universe.roomCode, role: "viewer", key: "" });
+  expect(joined.status).toBe(200);
+  expect(await joined.json()).toEqual({
+    data: { universe: { ...universe, viewerAccess: "public" }, role: "viewer", permissions: { canEdit: false, canManageAccess: false } },
+  });
+  await expect(joinUniverse(database, request, {
+    roomCode: universe.roomCode, role: "viewer", key: credentials.viewerKey,
+  })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  const afterJoin = database.records.get(universe.id);
+  afterJoin.viewerAccess = "off";
+  afterJoin.credentials.viewer = { verifier: null, version: 3 };
+  await expect(joinUniverse(database, request, { roomCode: universe.roomCode, role: "viewer", key: "" }))
+    .rejects.toMatchObject({ code: "UNAUTHORIZED" });
 });

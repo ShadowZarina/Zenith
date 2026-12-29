@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { normalizeRoomCode, roles } from "../contracts/model.js";
-import { issueCredentials, verifyAccessKey, verifyRecoveryCredential } from "./credentials.js";
+import { generateRoomCode, isValidAccessKey, isValidSessionToken, issueCredentials, replaceViewerCredential, verifyAccessKey, verifyRecoveryCredential } from "./credentials.js";
 
 const codeRecovery = { kind: "code" };
 
@@ -9,10 +9,15 @@ function expectedVerifier(purpose, secret) {
   return createHash("sha256").update(purpose + ":" + secret).digest("hex");
 }
 
-test("issuance generates fresh room codes and independent 32-byte secrets", async () => {
+test("issuance generates fresh 6-char unambiguous room codes and independent 16-byte secrets", async () => {
   const { record, issuance } = await issueCredentials(codeRecovery);
   const second = await issueCredentials(codeRecovery);
-  expect(record.roomCode).toMatch(/^[0-9A-F]{12}$/);
+  for (let i = 0; i < 64; i++) {
+    const code = generateRoomCode();
+    expect(code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+    expect(/[0O1I]/.test(code)).toBe(false);
+  }
+  expect(record.roomCode).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
   expect(normalizeRoomCode(" " + record.roomCode.toLowerCase() + " ")).toBe(record.roomCode);
   expect(second.record.roomCode).not.toBe(record.roomCode);
 
@@ -20,13 +25,18 @@ test("issuance generates fresh room codes and independent 32-byte secrets", asyn
   const allSecrets = [...secrets, second.issuance.ownerKey, second.issuance.viewerKey, second.issuance.recovery.code];
   expect(new Set(allSecrets).size).toBe(allSecrets.length);
   for (const secret of allSecrets) {
-    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(isValidAccessKey(secret)).toBe(true);
+    expect(isValidSessionToken(secret)).toBe(false);
     const bytes = Buffer.from(secret, "base64url");
-    expect(bytes.length).toBe(32);
+    expect(bytes.length).toBe(16);
     expect(bytes.toString("base64url")).toBe(secret);
   }
+  expect(isValidSessionToken("X".repeat(43))).toBe(true);
+  expect(isValidAccessKey("X".repeat(43))).toBe(false);
   expect(record).toEqual({
     roomCode: record.roomCode,
+    viewerAccess: "key",
     credentials: {
       owner: { verifier: expectedVerifier("owner", issuance.ownerKey), version: 1 },
       viewer: { verifier: expectedVerifier("viewer", issuance.viewerKey), version: 1 },
@@ -34,6 +44,27 @@ test("issuance generates fresh room codes and independent 32-byte secrets", asyn
     },
   });
   for (const secret of secrets) expect(JSON.stringify(record)).not.toContain(secret);
+});
+
+test("public viewer issuance omits viewerKey and viewer credential transitions increment versions", async () => {
+  const { record, issuance } = await issueCredentials(codeRecovery, "public");
+  expect(record.viewerAccess).toBe("public");
+  expect(record.credentials.viewer).toEqual({ verifier: null, version: 1 });
+  expect(issuance.viewerKey).toBeNull();
+  for (const bad of ["off", "invalid", null]) {
+    await expect(issueCredentials(codeRecovery, bad)).rejects.toMatchObject({
+      code: "INVALID_REQUEST", details: { field: "viewerAccess" },
+    });
+  }
+  const rotated = replaceViewerCredential(record.credentials.viewer, "rotate");
+  expect(rotated.viewerAccess).toBe("key");
+  expect(rotated.credential.version).toBe(2);
+  expect(rotated.issuance.viewerKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  const madePublic = replaceViewerCredential(rotated.credential, "public");
+  expect(madePublic).toEqual({ viewerAccess: "public", credential: { verifier: null, version: 3 } });
+  const revoked = replaceViewerCredential(madePublic.credential, "revoke");
+  expect(revoked).toEqual({ viewerAccess: "off", credential: { verifier: null, version: 4 } });
+  expect(() => replaceViewerCredential(revoked.credential, "unknown")).toThrow("The request is invalid.");
 });
 
 test("each key verifies only for its own role and universe", async () => {

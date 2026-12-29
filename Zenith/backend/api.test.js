@@ -212,3 +212,38 @@ test("deletion wins against an in-flight graph write and cleanup can resume afte
     roomCode: universe.roomCode, recovery: credentials.recovery, newRecovery: { kind: "code" },
   } })).status).toBe(401);
 });
+
+test("mounted public viewer access supports keyless join and mode transitions", async () => {
+  const { send } = setup();
+  const created = await send(createPath, {
+    method: "POST", body: { ...input, creationAttemptId: randomUUID(), viewerAccess: "public" },
+  });
+  expect(created.status).toBe(201);
+  const ownerCookie = sessionCookiePair(created);
+  const { data: { universe, credentials } } = await created.json();
+  expect(universe.viewerAccess).toBe("public");
+  expect(credentials.viewerKey).toBeNull();
+  expect(credentials.ownerKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+
+  const pubViewer = await send("/api/sessions", {
+    method: "POST", body: { roomCode: universe.roomCode, role: "viewer" },
+  });
+  expect(pubViewer.status).toBe(200);
+  const pubCookie = sessionCookiePair(pubViewer);
+  expect((await send(current, { cookie: pubCookie })).status).toBe(200);
+
+  const rotate = await send(createPath + "/" + universe.id + "/keys/rotate", {
+    method: "POST", cookie: ownerCookie, body: { role: "viewer", action: "rotate" },
+  });
+  expect(rotate.status).toBe(200);
+  const { data: rotated } = await rotate.json();
+  expect(rotated.viewerAccess).toBe("key");
+  expect(rotated.viewerKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect((await send(current, { cookie: pubCookie })).status).toBe(401);
+  expect((await send("/api/sessions", {
+    method: "POST", body: { roomCode: universe.roomCode, role: "viewer" },
+  })).status).toBe(401);
+  expect((await send("/api/sessions", {
+    method: "POST", body: { roomCode: universe.roomCode, role: "viewer", key: rotated.viewerKey },
+  })).status).toBe(200);
+});

@@ -1,28 +1,42 @@
 import { ApiError } from "../contracts/errors.js";
-import { normalizeRoomCode, roles, validateName } from "../contracts/model.js";
+import { normalizeRoomCode, roles, validateName, viewerAccessModes } from "../contracts/model.js";
 import { errorResponse, logServerError, readJson } from "../http.js";
-import { hasFields, isRecoveryProof, isRecoverySetup, isValidSecret } from "./credentials.js";
+import { hasFields, isRecoveryProof, isRecoverySetup, isValidAccessKey } from "./credentials.js";
 import { createAccessLimiter } from "./rate-limit.js";
 
 const maxAccessBytes = 4 * 1024;
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function validateCreate(body) {
-  if (!hasFields(body, "creationAttemptId", "name", "recovery")) throw new ApiError("INVALID_REQUEST");
+  const hasBase = hasFields(body, "creationAttemptId", "name", "recovery");
+  const hasWithViewerAccess = hasFields(body, "creationAttemptId", "name", "recovery", "viewerAccess");
+  if (!hasBase && !hasWithViewerAccess) throw new ApiError("INVALID_REQUEST");
   const { creationAttemptId, recovery } = body;
   if (typeof creationAttemptId !== "string" || !uuidV4.test(creationAttemptId)) {
     throw new ApiError("INVALID_REQUEST", { field: "creationAttemptId" });
   }
   const name = validateName(body.name);
   if (!isRecoverySetup(recovery)) throw new ApiError("INVALID_REQUEST", { field: "recovery" });
-  return { creationAttemptId: creationAttemptId.toLowerCase(), name, recovery };
+  const viewerAccess = hasWithViewerAccess ? body.viewerAccess : viewerAccessModes.key;
+  if (viewerAccess !== viewerAccessModes.key && viewerAccess !== viewerAccessModes.public) {
+    throw new ApiError("INVALID_REQUEST", { field: "viewerAccess" });
+  }
+  return { creationAttemptId: creationAttemptId.toLowerCase(), name, recovery, viewerAccess };
 }
 
 function validateJoin(body) {
-  if (!hasFields(body, "roomCode", "role", "key")) throw new ApiError("INVALID_REQUEST");
+  const hasKey = hasFields(body, "roomCode", "role", "key");
+  const viewerWithoutKey = hasFields(body, "roomCode", "role") && body.role === roles.viewer;
+  if (!hasKey && !viewerWithoutKey) throw new ApiError("INVALID_REQUEST");
   const roomCode = normalizeRoomCode(body.roomCode);
-  const { role, key } = body;
-  if (!roomCode || (role !== roles.owner && role !== roles.viewer) || !isValidSecret(key)) {
+  const { role } = body;
+  const key = hasKey && body.key !== undefined ? body.key : "";
+  if (!roomCode || (role !== roles.owner && role !== roles.viewer)) {
+    throw new ApiError("UNAUTHORIZED");
+  }
+  if (role === roles.owner) {
+    if (!isValidAccessKey(key)) throw new ApiError("UNAUTHORIZED");
+  } else if (key !== "" && !isValidAccessKey(key)) {
     throw new ApiError("UNAUTHORIZED");
   }
   return { roomCode, role, key };

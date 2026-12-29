@@ -1,7 +1,7 @@
 import { requireSession } from "../access/authorization.js";
 import { nextCredentialVersion } from "../access/credentials.js";
 import { sessionCookie } from "../access/session-service.js";
-import { collections, UNIVERSE_SCHEMA_VERSION, universeStates } from "../contracts/model.js";
+import { collections, UNIVERSE_SCHEMA_VERSION, universeStates, viewerAccessModes } from "../contracts/model.js";
 import { completeUniverseDeletion } from "../db/universes.js";
 import { successResponse } from "../http.js";
 import { updateUniverse } from "./repository.js";
@@ -17,7 +17,12 @@ export async function markUniverseDeleting(database, request, universeId) {
       }
       return {
         candidate: {
-          ...universe, credentials, sessions: [], state: universeStates.deleting, deletionStartedAt: new Date(),
+          ...universe,
+          viewerAccess: viewerAccessModes.off,
+          credentials,
+          sessions: [],
+          state: universeStates.deleting,
+          deletionStartedAt: new Date(),
         },
       };
     });

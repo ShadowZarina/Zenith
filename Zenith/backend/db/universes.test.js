@@ -88,7 +88,22 @@ test("a deletion marker must revoke all grants and advance all credential versio
   await expect(commitUniverseMutation(database, universe, candidate)).rejects.toThrow("invalidated access");
   candidate.sessions = [];
   for (const credential of Object.values(candidate.credentials)) credential.verifier = null;
+  await expect(commitUniverseMutation(database, universe, candidate)).rejects.toThrow("SHA-256 verifier");
+  candidate.viewerAccess = "off";
   await expect(commitUniverseMutation(database, universe, candidate)).rejects.toThrow("credential version");
+});
+
+test("viewerAccess mode and viewer verifier stay paired on every aggregate", () => {
+  const { universe } = createFixtureRecords();
+  expect(() => assertUniverseAggregate({ ...universe, viewerAccess: "invalid" })).toThrow("versioned universe");
+  expect(() => assertUniverseAggregate({ ...universe, viewerAccess: "public" })).toThrow("null verifier");
+  expect(() => assertUniverseAggregate({ ...universe, viewerAccess: "off" })).toThrow("null verifier");
+  expect(() => assertUniverseAggregate({
+    ...universe, viewerAccess: "public", credentials: { ...universe.credentials, viewer: { verifier: null, version: 1 } },
+  })).not.toThrow();
+  expect(() => assertUniverseAggregate({
+    ...universe, viewerAccess: "key", credentials: { ...universe.credentials, viewer: { verifier: null, version: 1 } },
+  })).toThrow("SHA-256 verifier");
 });
 
 test("optional stored starCount and connectionCount must match array lengths", () => {

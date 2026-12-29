@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { ApiError } from "../contracts/errors.js";
-import { isRevision, normalizeRoomCode, roles } from "../contracts/model.js";
+import { isRevision, roles, ROOM_CODE_ALPHABET, viewerAccessModes } from "../contracts/model.js";
 
 const passwordOptions = { algorithm: "argon2id", memoryCost: 19 * 1024, timeCost: 2 };
 // Issue new password verifiers only with the approved memory and CPU costs.
@@ -18,7 +18,10 @@ function isSupportedPasswordVerifier(verifier) {
 }
 
 export function generateRoomCode() {
-  return normalizeRoomCode(randomBytes(6).toString("hex"));
+  const bytes = randomBytes(6);
+  let code = "";
+  for (const byte of bytes) code += ROOM_CODE_ALPHABET[byte & 31];
+  return code;
 }
 
 // Bind each digest to its purpose, even if two stored verifiers are exchanged.
@@ -27,17 +30,21 @@ function secretDigest(purpose, secret) {
 }
 
 function issueSecret(purpose) {
-  const secret = randomBytes(32).toString("base64url");
+  const secret = randomBytes(16).toString("base64url");
   const verifier = secretDigest(purpose, secret).toString("hex");
   return { secret, credential: { verifier, version: 1 } };
 }
 
-export function isValidSecret(secret) {
-  return typeof secret === "string" && /^[A-Za-z0-9_-]{43}$/.test(secret);
+export function isValidAccessKey(secret) {
+  return typeof secret === "string" && /^[A-Za-z0-9_-]{22}$/.test(secret);
+}
+
+export function isValidSessionToken(token) {
+  return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token);
 }
 
 function matchesSecret(purpose, secret, verifier) {
-  if (!isValidSecret(secret)) return false;
+  if (!isValidAccessKey(secret)) return false;
   if (!/^[a-f0-9]{64}$/.test(verifier)) return false;
   return timingSafeEqual(secretDigest(purpose, secret), Buffer.from(verifier, "hex"));
 }
@@ -59,7 +66,7 @@ export function isRecoverySetup(recovery) {
 }
 
 export function isRecoveryProof(recovery) {
-  return (recovery?.kind === "code" && hasFields(recovery, "kind", "code") && isValidSecret(recovery.code))
+  return (recovery?.kind === "code" && hasFields(recovery, "kind", "code") && isValidAccessKey(recovery.code))
     || isPasswordRecovery(recovery);
 }
 
@@ -74,20 +81,28 @@ async function issueRecovery(recovery) {
   return { credential: { kind: "password", verifier, version: 1 }, issuance: { kind: "password" } };
 }
 
-export async function issueCredentials(recovery) {
+export async function issueCredentials(recovery, viewerAccess = viewerAccessModes.key) {
+  if (viewerAccess !== viewerAccessModes.key && viewerAccess !== viewerAccessModes.public) {
+    throw new ApiError("INVALID_REQUEST", { field: "viewerAccess" });
+  }
   const recoveryResult = await issueRecovery(recovery);
   const owner = issueSecret(roles.owner);
-  const viewer = issueSecret(roles.viewer);
+  const viewer = viewerAccess === viewerAccessModes.key ? issueSecret(roles.viewer) : null;
   return {
     record: {
       roomCode: generateRoomCode(),
+      viewerAccess,
       credentials: {
         [roles.owner]: owner.credential,
-        [roles.viewer]: viewer.credential,
+        [roles.viewer]: viewer ? viewer.credential : { verifier: null, version: 1 },
         recovery: recoveryResult.credential,
       },
     },
-    issuance: { ownerKey: owner.secret, viewerKey: viewer.secret, recovery: recoveryResult.issuance },
+    issuance: {
+      ownerKey: owner.secret,
+      viewerKey: viewer ? viewer.secret : null,
+      recovery: recoveryResult.issuance,
+    },
   };
 }
 
@@ -120,10 +135,19 @@ export async function replaceOwnerCredentials(current, recovery) {
 
 export function replaceViewerCredential(current, action) {
   const version = nextCredentialVersion(current);
-  if (action === "revoke") return { credential: { verifier: null, version } };
+  if (action === "revoke") {
+    return { viewerAccess: viewerAccessModes.off, credential: { verifier: null, version } };
+  }
+  if (action === "public") {
+    return { viewerAccess: viewerAccessModes.public, credential: { verifier: null, version } };
+  }
   if (action !== "rotate") throw new ApiError("INVALID_REQUEST");
   const viewer = issueSecret(roles.viewer);
-  return { credential: { ...viewer.credential, version }, issuance: { viewerKey: viewer.secret } };
+  return {
+    viewerAccess: viewerAccessModes.key,
+    credential: { ...viewer.credential, version },
+    issuance: { viewerKey: viewer.secret },
+  };
 }
 
 export function verifyAccessKey(credentials, role, key) {

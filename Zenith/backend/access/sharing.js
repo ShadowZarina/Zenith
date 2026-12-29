@@ -8,15 +8,19 @@ import { hasFields, replaceViewerCredential } from "./credentials.js";
 export async function changeViewerAccess(database, request, universeId) {
   const body = await readJson(request, 1024);
   if (!hasFields(body, "role", "action") || body.role !== roles.viewer
-    || !["rotate", "revoke"].includes(body.action)) throw new ApiError("INVALID_REQUEST");
+    || !["rotate", "revoke", "public"].includes(body.action)) throw new ApiError("INVALID_REQUEST");
 
   const { result } = await updateUniverse(database,
     () => requireSession(database, request, { universeId, owner: true }),
     ({ universe }) => {
-      const { credential, issuance } = replaceViewerCredential(universe.credentials.viewer, body.action);
-      const candidate = { ...universe, credentials: { ...universe.credentials, viewer: credential } };
+      const { viewerAccess, credential, issuance } = replaceViewerCredential(universe.credentials.viewer, body.action);
+      const candidate = {
+        ...universe,
+        viewerAccess,
+        credentials: { ...universe.credentials, viewer: credential },
+      };
       candidate.sessions = currentSessionGrants(candidate);
-      return { candidate, result: { role: roles.viewer, action: body.action, ...issuance } };
+      return { candidate, result: { role: roles.viewer, action: body.action, viewerAccess, ...issuance } };
     });
   return successResponse(result);
 }

@@ -22,7 +22,7 @@ test("creation commits a single empty universe with an owner grant and issues se
   const verifier = readSessionVerifier(new Request(request.url, { headers: { Cookie: cookie } }));
   expect(findCurrentSession(stored, verifier).role).toBe("owner");
   expect(data).toMatchObject({ role: "owner", permissions: { canEdit: true, canManageAccess: true } });
-  expect(data.universe).toEqual({ id: stored._id, name: input.name, roomCode: stored.roomCode });
+  expect(data.universe).toEqual({ id: stored._id, name: input.name, roomCode: stored.roomCode, viewerAccess: "key" });
   const { ownerKey, viewerKey, recovery } = data.credentials;
   expect(verifyAccessKey(stored.credentials, "owner", ownerKey)).toBe(true);
   expect(verifyAccessKey(stored.credentials, "viewer", viewerKey)).toBe(true);
@@ -82,4 +82,20 @@ test("collisions are bounded and lost acknowledgements never reissue credentials
   expect(uncertain.records.size).toBe(1);
   await expect(createUniverse(uncertain, request, input)).rejects.toMatchObject({ code: "CONFLICT" });
   expect(uncertain.records.size).toBe(1);
+});
+
+test("creating a universe with public viewer access persists null verifier and returns null viewerKey", async () => {
+  const database = memoryDatabase();
+  const response = await createUniverse(database, request, {
+    name: "Open", creationAttemptId: randomUUID(), recovery: { kind: "code" }, viewerAccess: "public",
+  });
+  expect(response.status).toBe(201);
+  const { data } = await response.json();
+  const stored = database.records.get(data.universe.id);
+  expect(stored.viewerAccess).toBe("public");
+  expect(stored.credentials.viewer).toEqual({ verifier: null, version: 1 });
+  expect(data.universe.viewerAccess).toBe("public");
+  expect(data.credentials.viewerKey).toBeNull();
+  expect(data.credentials.ownerKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(data.credentials.recovery.code).toMatch(/^[A-Za-z0-9_-]{22}$/);
 });

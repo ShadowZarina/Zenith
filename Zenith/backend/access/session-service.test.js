@@ -95,6 +95,11 @@ test("inactive rooms, revoked keys and unsupported roles cannot issue sessions",
   expect(() => issueSession(universe, "editor", now)).toThrow("Valid access is required.");
   universe.credentials.viewer.verifier = null;
   expect(() => issueSession(universe, "viewer", now)).toThrow("Valid access is required.");
+  const publicUniverse = { ...universe, viewerAccess: "public" };
+  const issued = issueSession(publicUniverse, "viewer", now);
+  expect(issued.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(findCurrentSession(issued.candidate, sessionVerifier(issued.token), now).role).toBe("viewer");
+  expect(() => issueSession({ ...universe, viewerAccess: "off" }, "viewer", now)).toThrow("Valid access is required.");
   universe.state = "deleting";
   expect(() => issueSession(universe, "owner", now)).toThrow("Valid access is required.");
 });

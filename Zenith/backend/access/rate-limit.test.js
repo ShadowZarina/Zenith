@@ -1,10 +1,21 @@
 import { expect, test } from "bun:test";
+import { ROOM_CODE_ALPHABET } from "../contracts/model.js";
 import { createAccessLimiter } from "./rate-limit.js";
 
 const client = "192.0.2.1";
 const otherClient = "2001:db8::2";
-const room = "ABCDEF123456";
-const otherRoom = "ABCDEF123457";
+const room = "ABCDEF";
+const otherRoom = "ABCDEG";
+
+function makeRoomCode(index) {
+  let n = index;
+  let code = "";
+  for (let i = 0; i < 6; i++) {
+    code = ROOM_CODE_ALPHABET[n & 31] + code;
+    n = Math.floor(n / 32);
+  }
+  return code;
+}
 
 function admit(count, check) {
   for (let index = 0; index < count; index++) expect(check(index)).toBe(0);
@@ -13,7 +24,7 @@ function admit(count, check) {
 test("client limits follow a peer across rooms and expire without extending on rejection", () => {
   let time = 0;
   const limiter = createAccessLimiter({ now: () => time });
-  const join = (index) => limiter.checkJoin(client, index.toString(16).padStart(12, "0"));
+  const join = (index) => limiter.checkJoin(client, makeRoomCode(index));
   admit(30, join);
   expect(join(30)).toBe(60);
   expect(limiter.checkJoin(otherClient, room)).toBe(0);
@@ -27,7 +38,7 @@ test("client limits follow a peer across rooms and expire without extending on r
 
 test("room limits combine normalized variants across clients and isolate other rooms", () => {
   const limiter = createAccessLimiter({ now: () => 0 });
-  admit(15, (index) => limiter.checkJoin(`192.0.2.${index + 1}`, " abcdef123456 "));
+  admit(15, (index) => limiter.checkJoin(`192.0.2.${index + 1}`, " abcdef "));
   expect(limiter.checkJoin(otherClient, room)).toBe(60);
   expect(limiter.checkJoin(otherClient, otherRoom)).toBe(0);
   expect(limiter.checkRecovery(otherClient, room)).toBe(0);
@@ -72,7 +83,7 @@ test("blocked attempts leave the other quotas available", () => {
 
 test("distributed recovery attempts also share a process-wide cost limit", () => {
   const limiter = createAccessLimiter({ now: () => 0 });
-  admit(12, (index) => limiter.checkRecovery(`192.0.2.${index + 1}`, String(index).padStart(12, "0")));
+  admit(12, (index) => limiter.checkRecovery(`192.0.2.${index + 1}`, makeRoomCode(index)));
   expect(limiter.checkRecovery(otherClient, room)).toBe(60);
   expect(limiter.checkCreate(otherClient)).toBe(0);
 });
@@ -93,10 +104,10 @@ test("full tables refuse new keys without evicting active limits and reclaim exp
   time = 10_000;
   expect(limiter.checkJoin(otherClient, otherRoom)).toBe(0);
   expect(limiter.checkJoin("192.0.2.3", otherRoom)).toBe(50);
-  expect(limiter.checkJoin(otherClient, "000000000001")).toBe(50);
+  expect(limiter.checkJoin(otherClient, makeRoomCode(1))).toBe(50);
   expect(limiter.checkJoin(client, room)).toBe(50);
   time = 60_000;
-  expect(limiter.checkJoin("192.0.2.3", "000000000001")).toBe(0);
+  expect(limiter.checkJoin("192.0.2.3", makeRoomCode(1))).toBe(0);
   expect(limiter.checkJoin(client, room)).toBe(10);
   time = 70_000;
   expect(limiter.checkJoin(client, room)).toBe(0);
@@ -104,7 +115,7 @@ test("full tables refuse new keys without evicting active limits and reclaim exp
 
 test("malformed room codes cannot become limiter keys", () => {
   const limiter = createAccessLimiter({ now: () => 0, maxEntries: 1 });
-  for (const value of ["x".repeat(43), "a password", null, {}, "0123456789AB-extra"]) {
+  for (const value of ["x".repeat(43), "a password", null, {}, "ABCDEF123456", "ABC-DEF", "0BCDEF", "OBCDEF", "1BCDEF", "IBCDEF"]) {
     expect(() => limiter.checkJoin(client, value)).toThrow("Valid access is required.");
   }
   expect(limiter.checkJoin(client, room)).toBe(0);

@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ApiError } from "../contracts/errors.js";
-import { currentSessionGrants, limits, roles, SESSION_TTL_MS, universeStates } from "../contracts/model.js";
-import { isValidSecret } from "./credentials.js";
+import { currentSessionGrants, limits, roles, SESSION_TTL_MS, universeStates, viewerAccessModes } from "../contracts/model.js";
+import { isValidSessionToken } from "./credentials.js";
 
 export function sessionVerifier(token) {
-  if (!isValidSecret(token)) return null;
+  if (!isValidSessionToken(token)) return null;
   return createHash("sha256").update("session:" + token).digest("hex");
 }
 
@@ -26,7 +26,15 @@ export function issueSession(universe, role, now = new Date()) {
     throw new ApiError("UNAUTHORIZED");
   }
   const credential = universe.credentials?.[role];
-  if (!credential?.verifier || !Number.isSafeInteger(credential.version) || credential.version < 1) {
+  if (!Number.isSafeInteger(credential?.version) || credential.version < 1) {
+    throw new ApiError("UNAUTHORIZED");
+  }
+  const hasVerifier = typeof credential.verifier === "string" && credential.verifier.length > 0;
+  if (role === roles.owner) {
+    if (!hasVerifier) throw new ApiError("UNAUTHORIZED");
+  } else if (universe.viewerAccess === viewerAccessModes.key) {
+    if (!hasVerifier) throw new ApiError("UNAUTHORIZED");
+  } else if (universe.viewerAccess !== viewerAccessModes.public) {
     throw new ApiError("UNAUTHORIZED");
   }
 
@@ -72,7 +80,7 @@ export function readSessionVerifier(request) {
 // Call after the mutation guard has checked the configured origin. The backend
 // URL can be HTTP even when the browser reached an HTTPS reverse proxy.
 export function sessionCookie(request, token = "") {
-  if (token !== "" && !isValidSecret(token)) throw new TypeError("Invalid session token.");
+  if (token !== "" && !isValidSessionToken(token)) throw new TypeError("Invalid session token.");
   const local = request.headers.get("origin")?.startsWith("http://");
   const maxAge = token ? SESSION_TTL_MS / 1000 : 0;
   return `zenith_session=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${local ? "" : "; Secure"}`;

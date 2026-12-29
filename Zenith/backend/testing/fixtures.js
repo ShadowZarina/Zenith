@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isTestDatabaseName, readTestDatabaseConfig } from "../config.js";
+import { generateRoomCode } from "../access/credentials.js";
 import { createDatabaseConnection } from "../db/client.js";
-import { collections, SESSION_TTL_MS, UNIVERSE_SCHEMA_VERSION, universeStates } from "../contracts/model.js";
+import { collections, SESSION_TTL_MS, UNIVERSE_SCHEMA_VERSION, universeStates, viewerAccessModes } from "../contracts/model.js";
 import { initializeIndexes } from "../db/indexes.js";
 import { insertUniverse } from "../db/universes.js";
 
@@ -18,7 +19,8 @@ export function createFixtureRecords(now = new Date()) {
   const galaxyId = `${fixtureRunId}-galaxy`;
   const systemId = `${fixtureRunId}-system`;
   const universe = {
-    _id: universeId, fixtureRunId, roomCode: randomBytes(6).toString("hex").toUpperCase(),
+    _id: universeId, fixtureRunId, roomCode: generateRoomCode(),
+    viewerAccess: viewerAccessModes.key,
     schemaVersion: UNIVERSE_SCHEMA_VERSION,
     creationAttemptId: randomUUID(),
     name: "Fixture universe", state: universeStates.active, writeFence: 0,

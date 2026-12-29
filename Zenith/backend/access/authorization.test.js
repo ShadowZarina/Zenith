@@ -61,6 +61,7 @@ test("expired, revoked, rotated and inactive grants fail before pruning", async 
     (universe) => { universe.sessions.at(-1).revokedAt = now; },
     (universe) => { universe.credentials.viewer.version++; },
     (universe) => { universe.credentials.viewer.verifier = null; },
+    (universe) => { universe.viewerAccess = "off"; },
     (universe) => { universe.state = "deleting"; },
     (universe) => { universe.sessions.at(-1).universeId = "other"; },
   ]) {
@@ -68,6 +69,10 @@ test("expired, revoked, rotated and inactive grants fail before pruning", async 
     invalidate(candidate);
     await expect(requireSession(database, request, { now })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   }
+  const pub = fixture("viewer");
+  pub.candidate.viewerAccess = "public";
+  pub.candidate.credentials.viewer.verifier = null;
+  expect((await requireSession(pub.database, pub.request, { now })).session.role).toBe("viewer");
 });
 
 test("an invalid cookie does not reach the database and storage errors are sanitized", async () => {

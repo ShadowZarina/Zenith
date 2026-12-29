@@ -7,6 +7,8 @@ export const MAX_UNIVERSE_METADATA_BYTES = 128 * 1024;
 export const MAX_UNIVERSE_CONTENT_BYTES = MAX_UNIVERSE_BSON_BYTES - MAX_UNIVERSE_METADATA_BYTES;
 
 export const roles = Object.freeze({ owner: "owner", viewer: "viewer" });
+export const viewerAccessModes = Object.freeze({ key: "key", public: "public", off: "off" });
+export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const starColors = Object.freeze(["iris", "sky", "rose", "sage", "gold"]);
 export const universeStates = Object.freeze({ active: "active", deleting: "deleting" });
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -42,7 +44,7 @@ export function validateName(value) {
 export function normalizeRoomCode(value) {
   if (typeof value !== "string") return null;
   const code = value.trim().toUpperCase();
-  return /^[0-9A-F]{12}$/.test(code) ? code : null;
+  return /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/.test(code) ? code : null;
 }
 
 export function isRevision(value) {
@@ -61,14 +63,22 @@ function isGrantCurrent(session, universe, now) {
   if (!session || !universe || universe.schemaVersion !== UNIVERSE_SCHEMA_VERSION || universe.state !== universeStates.active || session.universeId !== universe._id) return false;
   if (session.role !== roles.owner && session.role !== roles.viewer) return false;
   const credential = universe.credentials?.[session.role];
-  return session.revokedAt === null
-    && session.expiresAt instanceof Date
-    && session.expiresAt > now
-    && typeof credential?.verifier === "string"
-    && credential.verifier.length > 0
-    && Number.isSafeInteger(session.credentialVersion)
-    && session.credentialVersion >= 1
-    && session.credentialVersion === credential.version;
+  if (session.revokedAt !== null
+    || !(session.expiresAt instanceof Date)
+    || session.expiresAt <= now
+    || !Number.isSafeInteger(session.credentialVersion)
+    || session.credentialVersion < 1
+    || session.credentialVersion !== credential?.version) {
+    return false;
+  }
+  if (session.role === roles.owner) {
+    return typeof credential?.verifier === "string" && credential.verifier.length > 0;
+  }
+  if (universe.viewerAccess === viewerAccessModes.public) return true;
+  if (universe.viewerAccess === viewerAccessModes.key) {
+    return typeof credential?.verifier === "string" && credential.verifier.length > 0;
+  }
+  return false;
 }
 
 // Verify the grant against the current authoritative universe document.
@@ -92,7 +102,7 @@ export function currentSessionGrants(universe, now = new Date()) {
 }
 
 export function projectUniverse(record) {
-  return { id: record._id, name: record.name, roomCode: record.roomCode };
+  return { id: record._id, name: record.name, roomCode: record.roomCode, viewerAccess: record.viewerAccess };
 }
 
 export function projectGalaxy(record) {

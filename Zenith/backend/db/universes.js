@@ -2,7 +2,7 @@ import { BSON } from "mongodb";
 import { ApiError } from "../contracts/errors.js";
 import {
   collections, isDomainId, isRevision, limits, MAX_UNIVERSE_CONTENT_BYTES,
-  MAX_UNIVERSE_METADATA_BYTES, normalizeRoomCode, roles, UNIVERSE_SCHEMA_VERSION, universeStates,
+  MAX_UNIVERSE_METADATA_BYTES, normalizeRoomCode, roles, UNIVERSE_SCHEMA_VERSION, universeStates, viewerAccessModes,
 } from "../contracts/model.js";
 
 function recordIds(records, field) {
@@ -19,7 +19,8 @@ function recordIds(records, field) {
 export function assertUniverseAggregate(record) {
   if (record?.schemaVersion !== UNIVERSE_SCHEMA_VERSION || !isDomainId(record._id)
     || !isDomainId(record.creationAttemptId) || !record.roomCode || normalizeRoomCode(record.roomCode) !== record.roomCode
-    || !isRevision(record.writeFence) || !Object.values(universeStates).includes(record.state)) {
+    || !isRevision(record.writeFence) || !Object.values(universeStates).includes(record.state)
+    || !Object.values(viewerAccessModes).includes(record.viewerAccess)) {
     throw new TypeError("Expected a versioned universe aggregate.");
   }
   const galaxyIds = recordIds(record.galaxies, "galaxies");
@@ -96,10 +97,21 @@ export function assertUniverseAggregate(record) {
     });
   }
 
+  const viewerVerifier = record.credentials?.viewer?.verifier;
+  if (record.viewerAccess === viewerAccessModes.key) {
+    if (typeof viewerVerifier !== "string" || !/^[a-f0-9]{64}$/.test(viewerVerifier)) {
+      throw new TypeError("Key viewer access requires a SHA-256 verifier.");
+    }
+  } else if (viewerVerifier !== null) {
+    throw new TypeError("Public or disabled viewer access requires a null verifier.");
+  }
+
   if (record.state === universeStates.deleting) {
     const { deletionStartedAt, credentials } = record;
     if (!(deletionStartedAt instanceof Date) || !Number.isFinite(deletionStartedAt.getTime())
-      || record.sessions.length !== 0 || ["owner", "viewer", "recovery"].some((key) => credentials?.[key]?.verifier !== null)) {
+      || record.sessions.length !== 0
+      || record.viewerAccess !== viewerAccessModes.off
+      || ["owner", "viewer", "recovery"].some((key) => credentials?.[key]?.verifier !== null)) {
       throw new TypeError("Deletion requires a timestamp and invalidated access.");
     }
   }

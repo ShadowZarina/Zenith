@@ -142,7 +142,7 @@ test.skipIf(disabled)("isolated recovery consumes a code once, rotates owner acc
     expect((await recover(password, password)).status).toBe(400);
     const restored = await recover(password, { kind: "code" });
     expect(restored.status).toBe(200);
-    expect((await restored.json()).data.credentials.recovery.code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await restored.json()).data.credentials.recovery.code).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect((await send("/api/sessions/current", { cookie: sessionCookiePair(winner) })).status).toBe(401);
     expect((await send("/api/sessions/current", { cookie: viewerCookie })).status).toBe(200);
   });
@@ -305,6 +305,7 @@ test.skipIf(disabled)("standalone atomic fence excludes racing saves and stale a
     expect((await completeUniverseDeletion(database, revoked._id)).deletedCount).toBe(0);
     const deleting = structuredClone(revoked);
     deleting.state = "deleting";
+    deleting.viewerAccess = "off";
     deleting.deletionStartedAt = new Date();
     deleting.sessions = [];
     for (const credential of Object.values(deleting.credentials)) {
