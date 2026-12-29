@@ -184,7 +184,7 @@ function formatJoinError(err) {
       );
     }
     if (err.status === 401) {
-      return err.message || "Invalid room code or access key.";
+      return "Couldn't join this universe. Double-check the room code and key — or ask the Editor (owner) if viewer access was rotated, revoked, or switched to public.";
     }
     if (err.status === 503) {
       return (
