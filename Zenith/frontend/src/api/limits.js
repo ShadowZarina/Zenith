@@ -28,7 +28,29 @@ export const LIMITS = Object.freeze({
 });
 
 export const DOMAIN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
-const ROOM_CODE_STRICT_PATTERN = /^[0-9A-F]{12}$/;
+export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const ROOM_CODE_LENGTH = 6;
+export const ACCESS_KEY_LENGTH = 22;
+const ROOM_CODE_STRICT_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
+const ROOM_CODE_STRIP_PATTERN = /[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
+const ROOM_CODE_CHAR_CLASS = `[${ROOM_CODE_ALPHABET}]`;
+const LABELED_ROOM_CODE_PATTERN = new RegExp(
+  `^[\\t ]*room\\s+code[\\t ]*:[\\t ]*(${ROOM_CODE_CHAR_CLASS}{3}[\\t -]?${ROOM_CODE_CHAR_CLASS}{3})(?![A-Za-z0-9_-])`,
+  "im",
+);
+const SEPARATED_ROOM_CODE_PATTERN = new RegExp(
+  `(?<![A-Za-z0-9_-])(${ROOM_CODE_CHAR_CLASS}{3}[\\t -]${ROOM_CODE_CHAR_CLASS}{3})(?![A-Za-z0-9_-])`,
+  "gi",
+);
+const DIGIT_TOKEN_ROOM_CODE_PATTERN = new RegExp(
+  `(?<![A-Za-z0-9_-])(${ROOM_CODE_CHAR_CLASS}{6})(?![A-Za-z0-9_-])`,
+  "gi",
+);
+const HYPHEN_ROOM_CODE_PATTERN = new RegExp(
+  `(?<![A-Za-z0-9_-])(${ROOM_CODE_CHAR_CLASS}{3}-${ROOM_CODE_CHAR_CLASS}{3})(?![A-Za-z0-9_-])`,
+  "i",
+);
+const ACCESS_KEY_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 /** @type {ReadonlySet<string>} */
 const VALID_STAR_COLORS = new Set(STAR_COLORS);
 const utf8Encoder = new TextEncoder();
@@ -42,39 +64,57 @@ export function utf8ByteLength(value) {
 }
 
 /**
- * UI-only mask helper: strips non-hex characters (including spaces and dashes),
- * trims, and uppercases so masked room-code segment inputs stay responsive.
+ * UI-only mask helper: trims, uppercases, and strips every character not in
+ * `ROOM_CODE_ALPHABET` (spaces, dashes, `0/O/1/I`, and symbols).
  * @param {string | null | undefined} input
  * @returns {string}
  */
 export function stripRoomCodeMask(input) {
-  return String(input ?? "").trim().replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+  return String(input ?? "").trim().toUpperCase().replace(ROOM_CODE_STRIP_PATTERN, "");
 }
 
 /**
- * Extracts a 12-hex room code from pasted text (such as a downloaded backup file).
- * Prefers an explicit `Room code:` line, then a standalone `XXXX-XXXX-XXXX` / 12-hex
- * token, avoiding picking hex letters out of labels or secrets.
+ * Extracts a 6-character room code from pasted text (such as a downloaded backup file).
+ * Checks in order:
+ * 1. Explicit `Room code:` label on the same line (never crosses newlines).
+ * 2. Standalone separator-grouped token (`XXX-XXX` or `XXX XXX`) containing at least one digit (`2-9`).
+ * 3. Standalone 6-character token containing at least one digit (`2-9`).
+ * 4. Standalone hyphenated token (`XXX-XXX`), supporting rare all-letter codes.
+ * Falls back to stripping disallowed chars only for short single-line inputs with no `:`.
  * @param {string | null | undefined} text
  * @returns {string}
  */
 export function extractRoomCodeFromText(text) {
   const raw = String(text ?? "");
-  const labeledMatch = /^[\t ]*room\s+code\s*:\s*([0-9a-fA-F]{4}(?:[\s-]?[0-9a-fA-F]{4}){2})\b/im.exec(raw);
+  const labeledMatch = LABELED_ROOM_CODE_PATTERN.exec(raw);
   if (labeledMatch) {
     return labeledMatch[1].replace(/[\s-]+/g, "").toUpperCase();
   }
-  const groupedMatch = /\b([0-9a-fA-F]{4}(?:[\s-]?[0-9a-fA-F]{4}){2})\b/.exec(raw);
-  if (groupedMatch) {
-    return groupedMatch[1].replace(/[\s-]+/g, "").toUpperCase();
+  for (const match of raw.matchAll(SEPARATED_ROOM_CODE_PATTERN)) {
+    if (/[2-9]/.test(match[1])) {
+      return match[1].replace(/[\s-]+/g, "").toUpperCase();
+    }
   }
-  return stripRoomCodeMask(raw).slice(0, 12);
+  for (const match of raw.matchAll(DIGIT_TOKEN_ROOM_CODE_PATTERN)) {
+    if (/[2-9]/.test(match[1])) {
+      return match[1].toUpperCase();
+    }
+  }
+  const hyphenMatch = HYPHEN_ROOM_CODE_PATTERN.exec(raw);
+  if (hyphenMatch) {
+    return hyphenMatch[1].replace(/-/g, "").toUpperCase();
+  }
+  const trimmed = raw.trim();
+  if (!/[\r\n:]/.test(trimmed) && trimmed.length <= 12) {
+    return stripRoomCodeMask(raw).slice(0, ROOM_CODE_LENGTH);
+  }
+  return "";
 }
 
 /**
- * Strict server-matching normalization (`Zenith/backend/contracts/model.js`):
- * trims surrounding whitespace, uppercases, and returns the value only when it
- * is exactly 12 hexadecimal characters (no dashes or extra symbols).
+ * Strict server-matching normalization: trims surrounding whitespace, uppercases,
+ * and returns the value only when it is exactly 6 characters from `ROOM_CODE_ALPHABET`
+ * (no dashes, spaces, `0/O/1/I`, or extra symbols).
  * @param {string | null | undefined} input
  * @returns {string}
  */
@@ -84,25 +124,34 @@ export function normalizeRoomCode(input) {
 }
 
 /**
- * Formats a 12-character hex room code as `XXXX-XXXX-XXXX`.
- * Partial strings are grouped cleanly in chunks of four for masked inputs.
- * @param {string | null | undefined} hex12
+ * Formats a 6-character room code as `XXX-XXX`.
+ * Partial strings are grouped cleanly in chunks of three for masked inputs.
+ * @param {string | null | undefined} raw
  * @returns {string}
  */
-export function formatRoomCode(hex12) {
-  const clean = stripRoomCodeMask(hex12).slice(0, 12);
-  const groups = clean.match(/.{1,4}/g);
+export function formatRoomCode(raw) {
+  const clean = stripRoomCodeMask(raw).slice(0, ROOM_CODE_LENGTH);
+  const groups = clean.match(/.{1,3}/g);
   return groups ? groups.join("-") : "";
 }
 
 /**
- * Strict validation matching the backend contract: exactly 12 hex characters
- * after trimming surrounding whitespace and uppercasing.
+ * Strict validation matching the backend contract: exactly 6 characters from
+ * `ROOM_CODE_ALPHABET` after trimming surrounding whitespace and uppercasing.
  * @param {string | null | undefined} value
  * @returns {boolean}
  */
 export function isValidRoomCode(value) {
-  return normalizeRoomCode(value).length === 12;
+  return normalizeRoomCode(value).length === ROOM_CODE_LENGTH;
+}
+
+/**
+ * Strict validation for 22-character unpadded base64url access keys / recovery codes.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidAccessKey(value) {
+  return typeof value === "string" && ACCESS_KEY_PATTERN.test(value);
 }
 
 /**

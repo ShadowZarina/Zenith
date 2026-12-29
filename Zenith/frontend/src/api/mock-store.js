@@ -3,23 +3,23 @@
 import {
   DOMAIN_ID_PATTERN,
   LIMITS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
   buildSavePayload,
   estimateUniverseMetrics,
   isValidDomainId,
   normalizeRoomCode,
   utf8ByteLength,
 } from "./limits.js";
+import { createSeedUniverseRecord } from "./seed-data.js";
 import { ApiClientError, STAR_COLORS, permissionsForRole } from "./types.js";
 
 /** @type {ReadonlySet<string>} */
 const VALID_STAR_COLORS = new Set(STAR_COLORS);
 
-const SAMPLE_ROOM_CODE = "4F9A2C11B807";
-// Static 43-character unpadded base64url demo samples (matching B2.1.1 credentials.js).
-const SAMPLE_OWNER_KEY = "bW9jay1vd25lci1rZXktMDAwMDAwMDAwMDAwMDAwMDE";
-const SAMPLE_VIEWER_KEY = "bW9jay12aWV3ZXIta2V5LTAwMDAwMDAwMDAwMDAwMDI";
-const SAMPLE_RECOVERY_CODE = "bW9jay1yZWNvdmVyeS1jb2RlLTAwMDAwMDAwMDAwMDM";
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export { createSeedUniverseRecord };
 
 /**
  * @template T
@@ -65,19 +65,19 @@ function randomBytes(count) {
 }
 
 /**
- * Generates a 12-character uppercase hex room code from 6 random bytes.
+ * Generates a 6-character room code from 6 random bytes mapped onto `ROOM_CODE_ALPHABET`.
  * @returns {string}
  */
 function generateRoomCode() {
-  return Array.from(randomBytes(6), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return Array.from(randomBytes(ROOM_CODE_LENGTH), (b) => ROOM_CODE_ALPHABET[b & 31]).join("");
 }
 
 /**
- * Generates a 43-character unpadded base64url credential from 32 random bytes.
+ * Generates a 22-character unpadded base64url credential from 16 random bytes.
  * @returns {string}
  */
 function generateSecretKey() {
-  const bytes = randomBytes(32);
+  const bytes = randomBytes(16);
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
     binary += String.fromCharCode(bytes[i]);
@@ -105,247 +105,6 @@ function assertAllowedKeys(obj, allowed, field) {
       });
     }
   }
-}
-
-/**
- * Creates a fresh seed universe record mirroring `docs/mocks/zenith-hybrid/index.html`
- * with canonical B1 star/connection shapes (including optional persisted `star.color`).
- */
-export function createSeedUniverseRecord() {
-  /** @type {import("./types.js").UniverseProjection} */
-  const universe = {
-    id: "uni-home-xiaohua",
-    name: "Home & Xiaohua",
-    roomCode: SAMPLE_ROOM_CODE,
-  };
-
-  /** @type {import("./types.js").GalaxyProjection[]} */
-  const galaxies = [
-    { id: "gal-school", name: "School organizations", universeId: universe.id },
-    { id: "gal-friends", name: "Friends", universeId: universe.id },
-    { id: "gal-projects", name: "Side projects", universeId: universe.id },
-  ];
-
-  /** @type {import("./types.js").SystemProjection[]} */
-  const systems = [
-    { id: "sys-curricular", name: "Curricular", universeId: universe.id, galaxyId: "gal-school", isDefault: false },
-    { id: "sys-general", name: "General", universeId: universe.id, galaxyId: "gal-school", isDefault: true },
-    { id: "sys-extra", name: "Extracurricular", universeId: universe.id, galaxyId: "gal-school", isDefault: false },
-    { id: "sys-friends-gen", name: "General", universeId: universe.id, galaxyId: "gal-friends", isDefault: true },
-    { id: "sys-proj-gen", name: "General", universeId: universe.id, galaxyId: "gal-projects", isDefault: true },
-  ];
-
-  /** @type {Record<string, number>} */
-  const revisions = {
-    "sys-curricular": 3,
-    "sys-general": 0,
-    "sys-extra": 1,
-    "sys-friends-gen": 1,
-    "sys-proj-gen": 2,
-  };
-
-  /** @type {Record<string, import("./types.js").SystemGraph>} */
-  const graphs = {
-    "sys-curricular": {
-      stars: [
-        {
-          id: "st-tech-council",
-          name: "Tech council",
-          galaxyId: "gal-school",
-          systemId: "sys-curricular",
-          position: { x: 390, y: 230 },
-          color: "iris",
-          description: "Student umbrella board coordinating funding requests, room reservations, and cross-club engineering showcases.",
-          tags: ["governance", "board"],
-        },
-        {
-          id: "st-cs-society",
-          name: "CS Society",
-          galaxyId: "gal-school",
-          systemId: "sys-curricular",
-          position: { x: 565, y: 195 },
-          color: "sky",
-          description: "Weekly algorithm workshops, peer code reviews, and faculty lightning talks for computing majors.",
-          tags: ["tech", "workshops"],
-        },
-        {
-          id: "st-design-guild",
-          name: "Design guild",
-          galaxyId: "gal-school",
-          systemId: "sys-curricular",
-          position: { x: 268, y: 358 },
-          color: "rose",
-          description: "Systems typography, poster critiques, and product prototyping shared across campus showcases.",
-          tags: ["design", "critique"],
-        },
-        {
-          id: "st-debate-union",
-          name: "Debate union",
-          galaxyId: "gal-school",
-          systemId: "sys-curricular",
-          position: { x: 215, y: 170 },
-          color: "gold",
-          description: "Parliamentary rounds and policy research nights — currently operating independently from tech showcases.",
-          tags: ["policy", "speaking"],
-        },
-        {
-          id: "st-hackathon-crew",
-          name: "Hackathon crew",
-          galaxyId: "gal-school",
-          systemId: "sys-curricular",
-          position: { x: 685, y: 342 },
-          color: "sage",
-          description: "Organizers for the annual 36-hour campus build weekend, sponsor outreach, and judging rubrics.",
-          tags: ["events", "builders"],
-        },
-        {
-          id: "st-robotics-lab",
-          name: "Robotics lab",
-          galaxyId: "gal-school",
-          systemId: "sys-curricular",
-          position: { x: 530, y: 455 },
-          color: "sky",
-          description: "Open bench space maintaining rover kits, 3D printers, and safety sign-offs for student teams.",
-          tags: ["hardware", "lab"],
-        },
-      ],
-      connections: [
-        { id: "lk-1", source: "st-tech-council", target: "st-cs-society", tags: ["events"] },
-        { id: "lk-2", source: "st-cs-society", target: "st-hackathon-crew", tags: ["tech"] },
-        { id: "lk-3", source: "st-design-guild", target: "st-tech-council", tags: ["design"] },
-        { id: "lk-4", source: "st-robotics-lab", target: "st-hackathon-crew", tags: ["partner"] },
-      ],
-    },
-    "sys-general": {
-      stars: [],
-      connections: [],
-    },
-    "sys-extra": {
-      stars: [
-        {
-          id: "st-ex-choir",
-          name: "Chamber choir",
-          galaxyId: "gal-school",
-          systemId: "sys-extra",
-          position: { x: 360, y: 270 },
-          color: "rose",
-          description: "Evening rehearsal group.",
-          tags: ["music"],
-        },
-        {
-          id: "st-ex-film",
-          name: "Film circle",
-          galaxyId: "gal-school",
-          systemId: "sys-extra",
-          position: { x: 560, y: 290 },
-          color: "iris",
-          description: "Monthly 16mm screenings.",
-          tags: ["cinema"],
-        },
-      ],
-      connections: [
-        { id: "lk-ex-1", source: "st-ex-choir", target: "st-ex-film", tags: ["collab"] },
-      ],
-    },
-    "sys-friends-gen": {
-      stars: [
-        {
-          id: "st-fr-dinner",
-          name: "Sunday dinners",
-          galaxyId: "gal-friends",
-          systemId: "sys-friends-gen",
-          position: { x: 430, y: 280 },
-          color: "gold",
-          description: "Rotating potluck menu notes.",
-          tags: ["home"],
-        },
-      ],
-      connections: [],
-    },
-    "sys-proj-gen": {
-      stars: [
-        {
-          id: "st-pr-zenith",
-          name: "Zenith notes",
-          galaxyId: "gal-projects",
-          systemId: "sys-proj-gen",
-          position: { x: 390, y: 260 },
-          color: "sky",
-          description: "Accountless spatial thought mapper.",
-          tags: ["app"],
-        },
-        {
-          id: "st-pr-type",
-          name: "Atelier tokens",
-          galaxyId: "gal-projects",
-          systemId: "sys-proj-gen",
-          position: { x: 575, y: 295 },
-          color: "sage",
-          description: "Warm charcoal design system spec.",
-          tags: ["design"],
-        },
-      ],
-      connections: [
-        { id: "lk-pr-1", source: "st-pr-zenith", target: "st-pr-type", tags: ["ui"] },
-      ],
-    },
-  };
-
-  /** @type {Record<string, import("./types.js").StarColor>} */
-  const starColors = {
-    "st-tech-council": "iris",
-    "st-cs-society": "sky",
-    "st-design-guild": "rose",
-    "st-debate-union": "gold",
-    "st-hackathon-crew": "sage",
-    "st-robotics-lab": "sky",
-    "st-ex-choir": "rose",
-    "st-ex-film": "iris",
-    "st-fr-dinner": "gold",
-    "st-pr-zenith": "sky",
-    "st-pr-type": "sage",
-  };
-
-  /** @type {import("./types.js").SessionGrantSummary[]} */
-  const grants = [
-    {
-      id: "grant-owner-1",
-      role: "owner",
-      label: "Primary Owner",
-      key: SAMPLE_OWNER_KEY,
-      createdAt: "2026-11-04",
-      lastUsed: "Just now",
-      simulated: true,
-    },
-    {
-      id: "grant-viewer-1",
-      role: "viewer",
-      label: "Officer Read-Only Link",
-      key: SAMPLE_VIEWER_KEY,
-      createdAt: "2026-11-18",
-      lastUsed: "2h ago",
-      simulated: true,
-    },
-  ];
-
-  return {
-    universe,
-    galaxies,
-    systems,
-    revisions,
-    graphs,
-    starColors,
-    grants,
-    credentials: {
-      ownerKey: SAMPLE_OWNER_KEY,
-      viewerKey: SAMPLE_VIEWER_KEY,
-      recovery: { kind: "code", value: SAMPLE_RECOVERY_CODE },
-    },
-    state: /** @type {"active" | "deleting"} */ ("active"),
-    writeFence: 0,
-    creationAttemptId: "00000000-0000-4000-8000-000000000001",
-    createdAt: "2026-11-04",
-  };
 }
 
 /**
@@ -827,18 +586,33 @@ export function createMockBackend(options = {}) {
       }
       validateRecoverySetup(input.recovery, "recovery");
 
+      const viewerAccess = input.viewerAccess === undefined ? "key" : input.viewerAccess;
+      if (viewerAccess !== "key" && viewerAccess !== "public") {
+        throw new ApiClientError({
+          status: 400,
+          code: "INVALID_REQUEST",
+          message: "Viewer access mode must be \"key\" or \"public\".",
+          details: { field: "viewerAccess" },
+        });
+      }
+
       const universeId = randomUuid();
       let roomCode = generateRoomCode();
       while (findByRoomCode(roomCode)) {
         roomCode = generateRoomCode();
       }
       const ownerKey = generateSecretKey();
-      const viewerKey = generateSecretKey();
+      const viewerKey = viewerAccess === "public" ? null : generateSecretKey();
       const recoveryCode = input.recovery.kind === "code" ? generateSecretKey() : null;
       const createdAt = new Date().toISOString().slice(0, 10);
 
       const record = {
-        universe: { id: universeId, name, roomCode },
+        universe: {
+          id: universeId,
+          name,
+          roomCode,
+          viewerAccess: /** @type {import("./types.js").ViewerAccessMode} */ (viewerAccess),
+        },
         galaxies: [],
         systems: [],
         revisions: {},
@@ -910,14 +684,29 @@ export function createMockBackend(options = {}) {
       });
 
       const role = input?.role;
-      const key = typeof input?.key === "string" ? input.key : "";
-      const record = findByRoomCode(input?.roomCode);
-      if (!record || (role !== "owner" && role !== "viewer") || !key) {
+      if (input?.key !== undefined && typeof input.key !== "string") {
         throw uniformError();
       }
-      const expectedKey = role === "owner" ? record.credentials.ownerKey : record.credentials.viewerKey;
-      if (!expectedKey || key !== expectedKey) {
+      const key = typeof input?.key === "string" ? input.key : "";
+      const record = findByRoomCode(input?.roomCode);
+      if (!record || (role !== "owner" && role !== "viewer")) {
         throw uniformError();
+      }
+      if (role === "owner") {
+        if (!key || !record.credentials.ownerKey || key !== record.credentials.ownerKey) {
+          throw uniformError();
+        }
+      } else {
+        const viewerAccess = record.universe.viewerAccess ?? (record.credentials.viewerKey ? "key" : "off");
+        if (viewerAccess === "public") {
+          if (key) throw uniformError();
+        } else if (viewerAccess === "key") {
+          if (!key || !record.credentials.viewerKey || key !== record.credentials.viewerKey) {
+            throw uniformError();
+          }
+        } else {
+          throw uniformError();
+        }
       }
 
       const activeGrants = record.grants.filter((g) => !g.revoked);
@@ -1065,7 +854,7 @@ export function createMockBackend(options = {}) {
     },
 
     /**
-     * @param {{ universeId: string, action: "rotate" | "revoke" }} input
+     * @param {{ universeId: string, action: "rotate" | "revoke" | "public" }} input
      * @returns {Promise<import("./types.js").RotateViewerResult>}
      */
     async rotateViewerKey(input) {
@@ -1083,17 +872,36 @@ export function createMockBackend(options = {}) {
       if (!record || record.state !== "active") {
         throw new ApiClientError({ status: 404, code: "NOT_FOUND", message: "Universe not found." });
       }
+      if (input.action !== "rotate" && input.action !== "revoke" && input.action !== "public") {
+        throw new ApiClientError({
+          status: 400,
+          code: "INVALID_REQUEST",
+          message: "Viewer key action must be \"rotate\", \"revoke\", or \"public\".",
+          details: { field: "action" },
+        });
+      }
       record.writeFence += 1;
 
       if (input.action === "revoke") {
+        record.universe.viewerAccess = "off";
         record.credentials.viewerKey = null;
         record.grants = record.grants.map((grant) => (
           grant.role === "viewer" ? { ...grant, revoked: true, key: undefined } : grant
         ));
-        return { role: "viewer", action: "revoke" };
+        return { role: "viewer", action: "revoke", viewerAccess: "off" };
+      }
+
+      if (input.action === "public") {
+        record.universe.viewerAccess = "public";
+        record.credentials.viewerKey = null;
+        record.grants = record.grants.map((grant) => (
+          grant.role === "viewer" ? { ...grant, revoked: true, key: undefined } : grant
+        ));
+        return { role: "viewer", action: "public", viewerAccess: "public" };
       }
 
       const viewerKey = generateSecretKey();
+      record.universe.viewerAccess = "key";
       record.credentials.viewerKey = viewerKey;
       const hasViewer = record.grants.some((grant) => grant.role === "viewer");
       if (hasViewer) {
@@ -1114,7 +922,7 @@ export function createMockBackend(options = {}) {
           simulated: true,
         });
       }
-      return { role: "viewer", action: "rotate", viewerKey };
+      return { role: "viewer", action: "rotate", viewerAccess: "key", viewerKey };
     },
 
     /**
@@ -1137,6 +945,7 @@ export function createMockBackend(options = {}) {
         throw new ApiClientError({ status: 404, code: "NOT_FOUND", message: "Universe not found." });
       }
       record.state = "deleting";
+      record.universe.viewerAccess = "off";
       record.writeFence += 1;
       record.grants = [];
       record.credentials = { ownerKey: null, viewerKey: null, recovery: { kind: "code", value: "" } };

@@ -7,6 +7,7 @@
 
 /** @typedef {"owner" | "viewer"} Role */
 /** @typedef {"owner" | "viewer" | "sandbox"} WorkspaceMode */
+/** @typedef {"key" | "public" | "off"} ViewerAccessMode */
 
 /**
  * @typedef {object} Permissions
@@ -45,6 +46,7 @@
  * @property {string} id
  * @property {string} name
  * @property {string} roomCode
+ * @property {ViewerAccessMode} viewerAccess
  */
 
 /**
@@ -167,6 +169,7 @@
  * @property {string} creationAttemptId
  * @property {string} name
  * @property {RecoverySetupInput} recovery
+ * @property {"key" | "public"} [viewerAccess]
  */
 
 /**
@@ -176,7 +179,7 @@
  * @property {Permissions} permissions
  * @property {{
  *   ownerKey: string,
- *   viewerKey: string,
+ *   viewerKey: string | null,
  *   recovery: { kind: "code", code: string } | { kind: "password" }
  * }} credentials
  */
@@ -185,7 +188,7 @@
  * @typedef {object} JoinSessionInput
  * @property {string} roomCode
  * @property {Role} role
- * @property {string} key
+ * @property {string} [key]
  */
 
 /**
@@ -214,8 +217,9 @@
  */
 
 /**
- * @typedef {{ role: "viewer", action: "rotate", viewerKey: string }
- *   | { role: "viewer", action: "revoke" }} RotateViewerResult
+ * @typedef {{ role: "viewer", action: "rotate", viewerAccess: "key", viewerKey: string }
+ *   | { role: "viewer", action: "revoke", viewerAccess: "off" }
+ *   | { role: "viewer", action: "public", viewerAccess: "public" }} RotateViewerResult
  */
 
 /**

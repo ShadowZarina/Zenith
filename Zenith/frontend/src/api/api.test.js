@@ -1,36 +1,77 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ACCESS_KEY_LENGTH,
   ApiClientError,
   LIMITS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
   STAR_COLORS,
   buildSavePayload,
   checkApiHealth,
-  createMockBackend,
   createSeedUniverseRecord,
   estimateUniverseMetrics,
   extractRoomCodeFromText,
   formatRoomCode,
+  isValidAccessKey,
   isValidRoomCode,
   normalizeRoomCode,
   stripRoomCodeMask,
 } from "./index.js";
+import { createMockBackend } from "./mock-store.js";
 
-describe("room code helpers", () => {
-  test("normalizes strictly, masks/extracts for UI inputs, and validates 12-hex room codes", () => {
-    expect(normalizeRoomCode("  4f9a2c11b807  ")).toBe("4F9A2C11B807");
-    expect(normalizeRoomCode("4f9a-2c11-b807")).toBe("");
-    expect(normalizeRoomCode("4f9a! 2c11-b807")).toBe("");
-    expect(stripRoomCodeMask("4f9a! 2c11-b807")).toBe("4F9A2C11B807");
-    expect(extractRoomCodeFromText("Room code: 4F9A-2C11-B807")).toBe("4F9A2C11B807");
-    expect(extractRoomCodeFromText("Universe: Test\nRoom code: 4F9A-2C11-B807\nOwner key: abc")).toBe("4F9A2C11B807");
-    expect(formatRoomCode("4f9a2c11b807")).toBe("4F9A-2C11-B807");
-    expect(formatRoomCode("4f9a2")).toBe("4F9A-2");
-    expect(isValidRoomCode("4F9A2C11B807")).toBe(true);
-    expect(isValidRoomCode("  4f9a2c11b807  ")).toBe(true);
-    expect(isValidRoomCode("4F9A-2C11-B807")).toBe(false);
-    expect(isValidRoomCode("4f9a 2c11 b807")).toBe(false);
-    expect(isValidRoomCode("4F9A-2C11-B80Z")).toBe(false);
-    expect(isValidRoomCode("4F9A-2C11-B807Z")).toBe(false);
+describe("room code and access key helpers", () => {
+  test("normalizes strictly, masks/extracts for UI inputs, and validates 6-char room codes", () => {
+    expect(ROOM_CODE_ALPHABET).toBe("ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
+    expect(ROOM_CODE_ALPHABET).toHaveLength(32);
+    expect(ROOM_CODE_LENGTH).toBe(6);
+    expect(ACCESS_KEY_LENGTH).toBe(22);
+
+    expect(normalizeRoomCode("  k4m9pt  ")).toBe("K4M9PT");
+    expect(normalizeRoomCode("K4M-9PT")).toBe("");
+    expect(normalizeRoomCode("k4m! 9pt")).toBe("");
+    expect(normalizeRoomCode("K4M0PT")).toBe("");
+    expect(normalizeRoomCode("K4MOPT")).toBe("");
+    expect(normalizeRoomCode("K4M1PT")).toBe("");
+    expect(normalizeRoomCode("K4MIPT")).toBe("");
+
+    expect(stripRoomCodeMask("k4m! 0O1I-9pt")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Room code: K4M-9PT")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Room code: k4m9pt")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Universe: Test\nRoom code: K4M-9PT\nOwner key: abc")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Join using k4m 9pt.")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("0O1I k4m-9pt")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Please enter K4M-9PT")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Secret backup: K4M-9PT")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Room code:\nBackup key: K4M-9PT")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("Owner key: AbCdEf-GhJkLmNpQrStUv")).toBe("");
+    expect(extractRoomCodeFromText("Room code: ABCDEF")).toBe("ABCDEF");
+    expect(extractRoomCodeFromText("New key K4M9PT")).toBe("K4M9PT");
+    expect(extractRoomCodeFromText("k4m-9pt")).toBe("K4M9PT");
+
+    expect(formatRoomCode("k4m9pt")).toBe("K4M-9PT");
+    expect(formatRoomCode("k4m9")).toBe("K4M-9");
+    expect(formatRoomCode("k4m0o1i9pt")).toBe("K4M-9PT");
+
+    expect(isValidRoomCode("K4M9PT")).toBe(true);
+    expect(isValidRoomCode("  k4m9pt  ")).toBe(true);
+    expect(isValidRoomCode("K4M-9PT")).toBe(false);
+    expect(isValidRoomCode("k4m 9pt")).toBe(false);
+    expect(isValidRoomCode("K4M0PT")).toBe(false);
+    expect(isValidRoomCode("K4MOPT")).toBe(false);
+    expect(isValidRoomCode("K4M1PT")).toBe(false);
+    expect(isValidRoomCode("K4MIPT")).toBe(false);
+    expect(isValidRoomCode("K4M9PTX")).toBe(false);
+  });
+
+  test("validates 22-character base64url access keys strictly", () => {
+    expect(isValidAccessKey("owner_mock_key_0000001")).toBe(true);
+    expect(isValidAccessKey("AbCdEf0123_-AbCdEf0123")).toBe(true);
+    expect(isValidAccessKey("a".repeat(21))).toBe(false);
+    expect(isValidAccessKey("a".repeat(23))).toBe(false);
+    expect(isValidAccessKey("a".repeat(43))).toBe(false);
+    expect(isValidAccessKey("bad+char/in=key0000000")).toBe(false);
+    expect(isValidAccessKey(null)).toBe(false);
+    expect(isValidAccessKey(12345)).toBe(false);
   });
 });
 
@@ -222,8 +263,9 @@ describe("mock backend contracts", () => {
       recovery: { kind: "code" },
     });
     expect(isValidRoomCode(created.universe.roomCode)).toBe(true);
-    expect(created.credentials.ownerKey.length).toBe(43);
-    expect(created.credentials.viewerKey.length).toBe(43);
+    expect(created.universe.viewerAccess).toBe("key");
+    expect(isValidAccessKey(created.credentials.ownerKey)).toBe(true);
+    expect(isValidAccessKey(created.credentials.viewerKey)).toBe(true);
     expect(created.credentials.recovery.kind).toBe("code");
 
     await expect(mock.createUniverse({
@@ -236,8 +278,9 @@ describe("mock backend contracts", () => {
   test("joinSession accepts sample credentials and rejects mismatches uniformly", async () => {
     const mock = createMockBackend();
     const raw = mock.getRawHierarchy();
-    expect(raw.sampleCredentials.ownerKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(raw.sampleCredentials.viewerKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(isValidRoomCode(raw.sampleCredentials.roomCode)).toBe(true);
+    expect(isValidAccessKey(raw.sampleCredentials.ownerKey)).toBe(true);
+    expect(isValidAccessKey(raw.sampleCredentials.viewerKey)).toBe(true);
     const joined = await mock.joinSession({
       roomCode: raw.sampleCredentials.roomCode,
       role: "viewer",
@@ -253,10 +296,70 @@ describe("mock backend contracts", () => {
     })).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
 
     await expect(mock.joinSession({
-      roomCode: "000000000000",
+      roomCode: "ZZZZZZ",
       role: "owner",
       key: "wrong",
     })).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
+  });
+
+  test("supports public viewer access creation, join, rotate, revoke, and public toggle", async () => {
+    const mock = createMockBackend();
+    const created = await mock.createUniverse({
+      creationAttemptId: "44444444-4444-4444-8444-444444444444",
+      name: "Public Universe",
+      recovery: { kind: "code" },
+      viewerAccess: "public",
+    });
+    expect(created.universe.viewerAccess).toBe("public");
+    expect(created.credentials.viewerKey).toBeNull();
+    const roomCode = created.universe.roomCode;
+
+    // Public viewer joins without a key; providing a key is rejected.
+    const publicJoin = await mock.joinSession({ roomCode, role: "viewer" });
+    expect(publicJoin.role).toBe("viewer");
+    expect(publicJoin.universe.viewerAccess).toBe("public");
+    await expect(mock.joinSession({ roomCode, role: "viewer", key: "unexpected-key" })).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
+    await expect(mock.joinSession({ roomCode, role: "viewer", key: 12345 })).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
+
+    // Switch back to owner before managing viewer access.
+    await mock.joinSession({ roomCode, role: "owner", key: created.credentials.ownerKey });
+
+    // Rotating from public enables key-protected viewer access.
+    const rotated = await mock.rotateViewerKey({ universeId: created.universe.id, action: "rotate" });
+    expect(rotated.viewerAccess).toBe("key");
+    expect(rotated.action).toBe("rotate");
+    expect(isValidAccessKey(rotated.viewerKey)).toBe(true);
+    await expect(mock.joinSession({ roomCode, role: "viewer", key: "" })).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
+    const keyedJoin = await mock.joinSession({ roomCode, role: "viewer", key: rotated.viewerKey });
+    expect(keyedJoin.role).toBe("viewer");
+
+    // Revoking disables viewer access.
+    await mock.joinSession({ roomCode, role: "owner", key: created.credentials.ownerKey });
+    const revoked = await mock.rotateViewerKey({ universeId: created.universe.id, action: "revoke" });
+    expect(revoked).toEqual({ role: "viewer", action: "revoke", viewerAccess: "off" });
+    await expect(mock.joinSession({ roomCode, role: "viewer", key: rotated.viewerKey })).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
+    await expect(mock.joinSession({ roomCode, role: "viewer" })).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHORIZED",
+    });
+
+    // Switching back to public allows keyless joins again.
+    const madePublic = await mock.rotateViewerKey({ universeId: created.universe.id, action: "public" });
+    expect(madePublic).toEqual({ role: "viewer", action: "public", viewerAccess: "public" });
+    const reopened = await mock.joinSession({ roomCode, role: "viewer", key: "" });
+    expect(reopened.role).toBe("viewer");
   });
 
   test("saveSystemGraph validates strict schema, persists optional star.color, increments revision, and simulates conflicts/limits/lost", async () => {

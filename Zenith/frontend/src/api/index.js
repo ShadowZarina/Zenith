@@ -2,37 +2,36 @@
 
 import { checkApiHealth, createJsonRequest } from "./health.js";
 import {
+  ACCESS_KEY_LENGTH,
   LIMITS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
   buildSavePayload,
   estimateUniverseMetrics,
   extractRoomCodeFromText,
   formatRoomCode,
+  isValidAccessKey,
   isValidRoomCode,
   jsonBytesForSystem,
   normalizeRoomCode,
   stripRoomCodeMask,
 } from "./limits.js";
-import { createMockBackend, createSeedUniverseRecord } from "./mock-store.js";
+import { createLiveApi } from "./http-client.js";
+import { createSeedUniverseRecord } from "./seed-data.js";
 import { ApiClientError, LAB_STATES, STAR_COLORS, STAR_COLOR_HEX } from "./types.js";
 
 /**
- * Narrow API adapter boundary for Zenith's frontend.
- * Today: live `GET /api/health` + contract-true mock adapters for B2–B4.
- * As B2/B3/B4 endpoints land, swap individual groups without touching UI code.
+ * Narrow live API adapter boundary for Zenith's frontend.
+ * Speaks strictly to same-origin `/api/*` endpoints; Sandbox stays local and
+ * never imports `mock-store.js` into production bundles.
  *
  * @param {object} [options]
- * @param {ReturnType<typeof createSeedUniverseRecord>} [options.seed]
  * @param {() => import("./types.js").LabConfig} [options.getLabConfig]
  * @param {typeof fetch} [options.fetchImpl]
- * @param {{ universeId: string, role: import("./types.js").Role } | null} [options.initialSession]
  */
 export function createZenithApi(options = {}) {
   const getLabConfig = options.getLabConfig ?? (() => ({ backendState: "ready", healthMode: "live" }));
-  const mock = createMockBackend({
-    seed: options.seed,
-    getLabConfig,
-    initialSession: options.initialSession ?? null,
-  });
+  const live = createLiveApi({ fetchImpl: options.fetchImpl });
 
   return {
     /**
@@ -46,28 +45,11 @@ export function createZenithApi(options = {}) {
       });
     },
 
-    access: {
-      createUniverse: mock.createUniverse,
-      joinSession: mock.joinSession,
-      getCurrentSession: mock.getCurrentSession,
-      logoutSession: mock.logoutSession,
-      getUniverse: mock.getUniverse,
-      recoverAccess: mock.recoverAccess,
-      rotateViewerKey: mock.rotateViewerKey,
-      deleteUniverse: mock.deleteUniverse,
-      getGrantsSummary: mock.getGrantsSummary,
-    },
+    access: live.access,
 
-    hierarchy: {
-      createGalaxy: mock.createGalaxy,
-      createSystem: mock.createSystem,
-      getRawHierarchy: mock.getRawHierarchy,
-    },
+    hierarchy: live.hierarchy,
 
-    graph: {
-      getSystemSnapshot: mock.getSystemSnapshot,
-      saveSystemGraph: mock.saveSystemGraph,
-    },
+    graph: live.graph,
 
     limits: LIMITS,
 
@@ -79,6 +61,7 @@ export function createZenithApi(options = {}) {
       normalizeRoomCode,
       formatRoomCode,
       isValidRoomCode,
+      isValidAccessKey,
       buildSavePayload,
     },
 
@@ -92,6 +75,9 @@ export {
   STAR_COLOR_HEX,
   LAB_STATES,
   LIMITS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  ACCESS_KEY_LENGTH,
   estimateUniverseMetrics,
   jsonBytesForSystem,
   extractRoomCodeFromText,
@@ -99,9 +85,10 @@ export {
   normalizeRoomCode,
   formatRoomCode,
   isValidRoomCode,
+  isValidAccessKey,
   buildSavePayload,
   createSeedUniverseRecord,
-  createMockBackend,
+  createLiveApi,
   checkApiHealth,
   createJsonRequest,
 };

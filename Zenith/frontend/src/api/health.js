@@ -34,9 +34,12 @@ function delayWithAbort(ms, signal) {
  */
 export async function createJsonRequest(url, options = {}) {
   const { fetchImpl = fetch, headers: incomingHeaders, body, method = "GET", ...rest } = options;
+  const upperMethod = String(method).toUpperCase();
   const headers = new Headers(incomingHeaders);
   headers.set("Accept", "application/json");
-  headers.set("X-Zenith-Request", "1");
+  if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+    headers.set("X-Zenith-Request", "1");
+  }
 
   /** @type {BodyInit | undefined} */
   let serializedBody;
@@ -52,7 +55,7 @@ export async function createJsonRequest(url, options = {}) {
 
   return fetchImpl(url, {
     ...rest,
-    method,
+    method: upperMethod,
     headers,
     credentials: "same-origin",
     body: serializedBody,
@@ -216,7 +219,13 @@ export async function checkApiHealth(options = {}) {
 export async function toApiClientError(response) {
   const payload = await readJsonSafe(response);
   const retryHeader = response.headers?.get?.("Retry-After");
-  const retryAfter = retryHeader && Number.isFinite(Number(retryHeader)) ? Number(retryHeader) : null;
+  let retryAfter = null;
+  if (typeof retryHeader === "string" && retryHeader.trim() !== "") {
+    const parsed = Number(retryHeader);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      retryAfter = parsed;
+    }
+  }
   return new ApiClientError({
     status: response.status,
     code: typeof payload?.error?.code === "string" ? payload.error.code : "INTERNAL_ERROR",
