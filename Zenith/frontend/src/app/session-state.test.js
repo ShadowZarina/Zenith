@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { createSeedUniverseRecord } from "../api/mock-store.js";
+import { createSeedUniverseRecord } from "../api/seed-data.js";
 import {
   buildHierarchyFromState,
   createWorkspaceState,
   getStarColor,
+  getSystemCounts,
   workspaceReducer,
 } from "./session-state.js";
 
@@ -169,6 +170,38 @@ describe("workspaceReducer", () => {
     state = workspaceReducer(state, { type: "navigate", destination: { type: "enter" } });
     expect(state.navigation.screen).toBe("universe");
     expect(buildHierarchyFromState(state).galaxies).toHaveLength(3);
+  });
+
+  test("Lab role changes adjust local permissions without switching the Sandbox to a live session", () => {
+    const sandbox = createWorkspaceState();
+    const owner = workspaceReducer(sandbox, { type: "set-sandbox-role", role: "owner" });
+    expect(owner.mode).toBe("sandbox");
+    expect(owner.simulatedRole).toBe("owner");
+    expect(owner.permissions).toEqual({ canEdit: true, canManageAccess: false });
+    const edited = workspaceReducer(owner, { type: "add-galaxy", name: "Local only" });
+    expect(edited.galaxies).toHaveLength(sandbox.galaxies.length + 1);
+    expect(edited.mode).toBe("sandbox");
+
+    const viewer = workspaceReducer(edited, { type: "set-sandbox-role", role: "viewer" });
+    expect(viewer.mode).toBe("sandbox");
+    expect(viewer.permissions).toEqual({ canEdit: false, canManageAccess: false });
+    expect(workspaceReducer(viewer, { type: "add-galaxy", name: "Blocked" })).toBe(viewer);
+    const restored = workspaceReducer(viewer, { type: "set-sandbox-role", role: "sandbox" });
+    expect(restored.permissions).toEqual(sandbox.permissions);
+    expect(restored.galaxies).toEqual(edited.galaxies);
+  });
+
+  test("Lab cannot change live permissions and a new workspace drops the preview role", () => {
+    const preview = workspaceReducer(createWorkspaceState(), { type: "set-sandbox-role", role: "viewer" });
+    const live = workspaceReducer(preview, {
+      type: "load-universe", mode: "owner",
+      universe: { id: "u1", name: "Live", roomCode: "K4M9PT", viewerAccess: "key" },
+    });
+    expect(live.simulatedRole).toBeUndefined();
+    expect(live.permissions.canManageAccess).toBe(true);
+    expect(workspaceReducer(live, { type: "set-sandbox-role", role: "viewer" })).toBe(live);
+    const viewer = createWorkspaceState({ mode: "viewer" });
+    expect(workspaceReducer(viewer, { type: "set-sandbox-role", role: "owner" })).toBe(viewer);
   });
 
   test("ignores mutation actions when mode is viewer (canEdit is false)", () => {
@@ -406,7 +439,7 @@ describe("workspaceReducer", () => {
     const next = workspaceReducer(initial, {
       type: "load-universe",
       mode: "owner",
-      universe: { id: "u-live", name: "Live", roomCode: "ABCDEF123456" },
+      universe: { id: "u-live", name: "Live", roomCode: "K4M9PT" },
       galaxies: [{ id: "g-1", name: "Alpha", universeId: "u-live" }],
       systems: [{ id: "s-1", name: "Core", universeId: "u-live", galaxyId: "g-1", isDefault: true }],
       graphs: {
@@ -578,7 +611,7 @@ describe("workspaceReducer", () => {
     const privateState = workspaceReducer(createWorkspaceState(), {
       type: "load-universe",
       mode: "owner",
-      universe: { id: "u-secret", name: "Secret Vault", roomCode: "DEADBEEF0123" },
+      universe: { id: "u-secret", name: "Secret Vault", roomCode: "X7B3QR" },
       galaxies: [{ id: "gal-secret", name: "Hidden", universeId: "u-secret" }],
       systems: [{ id: "sys-secret", name: "Core", universeId: "u-secret", galaxyId: "gal-secret", isDefault: true }],
       graphs: {
@@ -614,8 +647,346 @@ describe("workspaceReducer", () => {
     expect(reset.graphs["sys-secret"]).toBeUndefined();
     expect(reset.revisions["sys-secret"]).toBeUndefined();
     expect(reset.editVersions["sys-secret"]).toBeUndefined();
+    expect(reset.systemMeta["sys-secret"]).toBeUndefined();
+    expect(reset.systemLoadState["sys-secret"]).toBeUndefined();
+    expect(reset.systemLoadErrors["sys-secret"]).toBeUndefined();
     expect(reset.dirtySystems).toEqual({});
     expect(reset.starColors["st-secret"]).toBeUndefined();
     expect(reset.grants.some((g) => g.id === "grant-secret")).toBe(false);
+  });
+
+  test("load-universe initializes metadata-only systems as idle with server counts and getSystemCounts prefers loaded graphs", () => {
+    const state = workspaceReducer(createWorkspaceState(), {
+      type: "load-universe",
+      mode: "owner",
+      universe: { id: "u-lazy", name: "Lazy", roomCode: "K4M9PT" },
+      galaxies: [{ id: "g-1", name: "Alpha", universeId: "u-lazy" }],
+      systems: [
+        {
+          id: "s-idle",
+          name: "Idle",
+          universeId: "u-lazy",
+          galaxyId: "g-1",
+          isDefault: true,
+          revision: 4,
+          starCount: 12,
+          connectionCount: 7,
+        },
+        {
+          id: "s-loaded",
+          name: "Loaded",
+          universeId: "u-lazy",
+          galaxyId: "g-1",
+          isDefault: false,
+          revision: 2,
+          starCount: 99,
+          connectionCount: 55,
+        },
+      ],
+      graphs: {
+        "s-loaded": {
+          stars: [
+            { id: "st-1", name: "One", galaxyId: "g-1", systemId: "s-loaded", position: { x: 0, y: 0 } },
+          ],
+          connections: [],
+        },
+      },
+    });
+
+    expect(state.systemLoadState).toEqual({ "s-idle": "idle", "s-loaded": "loaded" });
+    expect(state.systemLoadErrors).toEqual({ "s-idle": null, "s-loaded": null });
+    expect(state.systemMeta["s-idle"]).toEqual({ starCount: 12, connectionCount: 7 });
+    expect(state.systemMeta["s-loaded"]).toEqual({ starCount: 1, connectionCount: 0 });
+    expect(state.systems.map((sys) => Object.keys(sys).sort())).toEqual([
+      ["galaxyId", "id", "isDefault", "name", "universeId"],
+      ["galaxyId", "id", "isDefault", "name", "universeId"],
+    ]);
+
+    expect(getSystemCounts(state, "s-idle")).toEqual({ starCount: 12, connectionCount: 7, isLoaded: false });
+    expect(getSystemCounts(state, "s-loaded")).toEqual({ starCount: 1, connectionCount: 0, isLoaded: true });
+
+    // Backward compatibility: plain fixtures omitting systemLoadState treat present graphs as loaded.
+    const legacyFixture = {
+      graphs: {
+        "s-legacy": {
+          stars: [{ id: "st-a", name: "A", galaxyId: "g-1", systemId: "s-legacy", position: { x: 0, y: 0 } }],
+          connections: [{ id: "e-1", source: "st-a", target: "st-b", tags: [] }],
+        },
+      },
+    };
+    expect(getSystemCounts(legacyFixture, "s-legacy")).toEqual({ starCount: 1, connectionCount: 1, isLoaded: true });
+    expect(getSystemCounts(legacyFixture, "s-missing")).toEqual({ starCount: 0, connectionCount: 0, isLoaded: false });
+  });
+
+  test("set-system-loading, set-system-load-error, and hydrate-system-snapshot manage lazy load state cleanly", () => {
+    let state = workspaceReducer(createWorkspaceState(), {
+      type: "load-universe",
+      mode: "owner",
+      universe: { id: "u-lazy", name: "Lazy", roomCode: "K4M9PT" },
+      galaxies: [{ id: "g-1", name: "Alpha", universeId: "u-lazy" }],
+      systems: [
+        {
+          id: "s-1",
+          name: "Core",
+          universeId: "u-lazy",
+          galaxyId: "g-1",
+          isDefault: true,
+          revision: 3,
+          starCount: 2,
+          connectionCount: 1,
+        },
+      ],
+    });
+
+    // Unknown system IDs are ignored.
+    expect(workspaceReducer(state, { type: "set-system-loading", systemId: "s-unknown" })).toBe(state);
+    expect(workspaceReducer(state, { type: "set-system-load-error", systemId: "s-unknown", error: { message: "nope" } })).toBe(state);
+
+    // Loading clears any previous error.
+    state = workspaceReducer(state, {
+      type: "set-system-load-error",
+      systemId: "s-1",
+      error: { status: 503, code: "DB_UNAVAILABLE", message: "Database temporarily unavailable." },
+    });
+    expect(state.systemLoadState["s-1"]).toBe("error");
+    expect(state.systemLoadErrors["s-1"]).toEqual({
+      status: 503,
+      code: "DB_UNAVAILABLE",
+      message: "Database temporarily unavailable.",
+    });
+
+    state = workspaceReducer(state, { type: "set-system-loading", systemId: "s-1" });
+    expect(state.systemLoadState["s-1"]).toBe("loading");
+    expect(state.systemLoadErrors["s-1"]).toBeNull();
+
+    // Hydrating marks loaded, syncs revision/counts/colors, and leaves editVersions/dirtySystems untouched.
+    state = workspaceReducer(state, {
+      type: "hydrate-system-snapshot",
+      systemId: "s-1",
+      revision: 5,
+      graph: {
+        stars: [
+          { id: "st-a", name: "Alpha", galaxyId: "g-1", systemId: "s-1", position: { x: 10, y: 20 }, color: "sky" },
+          { id: "st-b", name: "Beta", galaxyId: "g-1", systemId: "s-1", position: { x: 50, y: 60 }, color: "gold" },
+        ],
+        connections: [
+          { id: "lk-ab", source: "st-a", target: "st-b", label: "links", tags: [] },
+        ],
+      },
+    });
+    expect(state.systemLoadState["s-1"]).toBe("loaded");
+    expect(state.systemLoadErrors["s-1"]).toBeNull();
+    expect(state.revisions["s-1"]).toBe(5);
+    expect(state.systemMeta["s-1"]).toEqual({ starCount: 2, connectionCount: 1 });
+    expect(getSystemCounts(state, "s-1")).toEqual({ starCount: 2, connectionCount: 1, isLoaded: true });
+    expect(getStarColor(state, "st-a")).toBe("sky");
+    expect(getStarColor(state, "st-b")).toBe("gold");
+    expect(state.editVersions["s-1"]).toBe(0);
+    expect(state.dirtySystems["s-1"]).toBeUndefined();
+  });
+
+  test("hydrate-system-snapshot preserves dirtySystems/editVersions, clears stale colors only for that system, and handles missing graphs[id]", () => {
+    const base = workspaceReducer(createWorkspaceState(), {
+      type: "load-universe",
+      mode: "owner",
+      universe: { id: "u-hydrate", name: "Hydrate", roomCode: "K4M9PT" },
+      galaxies: [{ id: "g-1", name: "Alpha", universeId: "u-hydrate" }],
+      systems: [
+        {
+          id: "s-1",
+          name: "Core",
+          universeId: "u-hydrate",
+          galaxyId: "g-1",
+          isDefault: true,
+          revision: 2,
+        },
+        {
+          id: "s-2",
+          name: "Other",
+          universeId: "u-hydrate",
+          galaxyId: "g-1",
+          isDefault: false,
+          revision: 1,
+        },
+      ],
+      graphs: {
+        "s-1": {
+          stars: [
+            { id: "st-old", name: "Old", galaxyId: "g-1", systemId: "s-1", position: { x: 0, y: 0 }, color: "rose" },
+            { id: "st-keep", name: "Keep", galaxyId: "g-1", systemId: "s-1", position: { x: 10, y: 10 }, color: "gold" },
+          ],
+          connections: [],
+        },
+        "s-2": {
+          stars: [
+            { id: "st-other", name: "Other", galaxyId: "g-1", systemId: "s-2", position: { x: 20, y: 20 }, color: "sage" },
+          ],
+          connections: [],
+        },
+      },
+    });
+
+    const preExisting = {
+      ...base,
+      dirtySystems: { ...base.dirtySystems, "s-1": true },
+      editVersions: { ...base.editVersions, "s-1": 3 },
+    };
+
+    const hydrated = workspaceReducer(preExisting, {
+      type: "hydrate-system-snapshot",
+      systemId: "s-1",
+      revision: 6,
+      graph: {
+        stars: [
+          { id: "st-keep", name: "Keep", galaxyId: "g-1", systemId: "s-1", position: { x: 10, y: 10 } },
+          { id: "st-new", name: "New", galaxyId: "g-1", systemId: "s-1", position: { x: 30, y: 40 }, color: "sky" },
+        ],
+        connections: [],
+      },
+    });
+
+    expect(hydrated.dirtySystems["s-1"]).toBe(true);
+    expect(hydrated.editVersions["s-1"]).toBe(3);
+    expect(hydrated.starColors["st-old"]).toBeUndefined();
+    expect(hydrated.starColors["st-keep"]).toBeUndefined();
+    expect(getStarColor(hydrated, "st-keep")).toBe("iris");
+    expect(getStarColor(hydrated, "st-new")).toBe("sky");
+    expect(hydrated.starColors["st-other"]).toBe("sage");
+    expect(hydrated.systemLoadState["s-1"]).toBe("loaded");
+    expect(hydrated.revisions["s-1"]).toBe(6);
+
+    const missingGraphState = {
+      ...preExisting,
+      graphs: { "s-2": preExisting.graphs["s-2"] },
+      systemLoadState: { ...preExisting.systemLoadState, "s-1": "loading" },
+    };
+    const fromUndefined = workspaceReducer(missingGraphState, {
+      type: "hydrate-system-snapshot",
+      systemId: "s-1",
+      revision: 7,
+      graph: {
+        stars: [
+          { id: "st-fresh", name: "Fresh", galaxyId: "g-1", systemId: "s-1", position: { x: 5, y: 5 }, color: "gold" },
+        ],
+        connections: [],
+      },
+    });
+
+    expect(fromUndefined.systemLoadState["s-1"]).toBe("loaded");
+    expect(fromUndefined.revisions["s-1"]).toBe(7);
+    expect(fromUndefined.systemMeta["s-1"]).toEqual({ starCount: 1, connectionCount: 0 });
+    expect(fromUndefined.dirtySystems["s-1"]).toBe(true);
+    expect(fromUndefined.editVersions["s-1"]).toBe(3);
+    expect(getStarColor(fromUndefined, "st-fresh")).toBe("gold");
+    expect(fromUndefined.starColors["st-other"]).toBe("sage");
+  });
+
+  test("blocks star and graph mutations while a system is idle, loading, or error", () => {
+    const base = workspaceReducer(createWorkspaceState(), {
+      type: "load-universe",
+      mode: "owner",
+      universe: { id: "u-guard", name: "Guard", roomCode: "K4M9PT" },
+      galaxies: [{ id: "g-1", name: "Alpha", universeId: "u-guard" }],
+      systems: [
+        {
+          id: "s-1",
+          name: "Core",
+          universeId: "u-guard",
+          galaxyId: "g-1",
+          isDefault: true,
+          revision: 1,
+          starCount: 1,
+          connectionCount: 0,
+        },
+      ],
+    });
+
+    for (const loadState of ["idle", "loading", "error"]) {
+      const guarded = loadState === "idle"
+        ? base
+        : loadState === "loading"
+          ? workspaceReducer(base, { type: "set-system-loading", systemId: "s-1" })
+          : workspaceReducer(base, { type: "set-system-load-error", systemId: "s-1", error: { message: "Fail" } });
+
+      expect(workspaceReducer(guarded, {
+        type: "add-star",
+        systemId: "s-1",
+        id: "st-blocked",
+        name: "Blocked",
+        position: { x: 0, y: 0 },
+      })).toBe(guarded);
+      expect(workspaceReducer(guarded, {
+        type: "update-star",
+        systemId: "s-1",
+        starId: "st-blocked",
+        name: "Blocked",
+      })).toBe(guarded);
+      expect(workspaceReducer(guarded, {
+        type: "remove-star",
+        systemId: "s-1",
+        starId: "st-blocked",
+      })).toBe(guarded);
+      expect(workspaceReducer(guarded, {
+        type: "graph",
+        systemId: "s-1",
+        graphAction: { type: "move", positions: [{ id: "st-blocked", position: { x: 5, y: 5 } }] },
+      })).toBe(guarded);
+    }
+  });
+
+  test("add-galaxy and add-system initialize new rev 0 systems as loaded with zero counts and keep systemMeta synced on edits", () => {
+    let state = createWorkspaceState();
+    expect(state.systemLoadState["sys-general"]).toBe("loaded");
+    expect(state.systemLoadErrors["sys-general"]).toBeNull();
+    expect(state.systemMeta["sys-general"]).toEqual({ starCount: 0, connectionCount: 0 });
+
+    state = workspaceReducer(state, {
+      type: "add-galaxy",
+      id: "gal-new",
+      defaultSystemId: "sys-new-gen",
+      name: "New Galaxy",
+    });
+    expect(state.systemLoadState["sys-new-gen"]).toBe("loaded");
+    expect(state.systemLoadErrors["sys-new-gen"]).toBeNull();
+    expect(state.systemMeta["sys-new-gen"]).toEqual({ starCount: 0, connectionCount: 0 });
+
+    state = workspaceReducer(state, {
+      type: "add-system",
+      id: "sys-new-extra",
+      galaxyId: "gal-new",
+      name: "Extra System",
+    });
+    expect(state.systemLoadState["sys-new-extra"]).toBe("loaded");
+    expect(state.systemLoadErrors["sys-new-extra"]).toBeNull();
+    expect(state.systemMeta["sys-new-extra"]).toEqual({ starCount: 0, connectionCount: 0 });
+
+    // Local star/connection edits keep systemMeta synchronized.
+    state = workspaceReducer(state, {
+      type: "add-star",
+      systemId: "sys-new-extra",
+      id: "st-1",
+      name: "One",
+      position: { x: 0, y: 0 },
+    });
+    state = workspaceReducer(state, {
+      type: "add-star",
+      systemId: "sys-new-extra",
+      id: "st-2",
+      name: "Two",
+      position: { x: 20, y: 20 },
+    });
+    state = workspaceReducer(state, {
+      type: "graph",
+      systemId: "sys-new-extra",
+      graphAction: { type: "connect", id: "lk-12", source: "st-1", target: "st-2" },
+    });
+    expect(state.systemMeta["sys-new-extra"]).toEqual({ starCount: 2, connectionCount: 1 });
+
+    state = workspaceReducer(state, {
+      type: "remove-star",
+      systemId: "sys-new-extra",
+      starId: "st-1",
+    });
+    expect(state.systemMeta["sys-new-extra"]).toEqual({ starCount: 1, connectionCount: 0 });
   });
 });

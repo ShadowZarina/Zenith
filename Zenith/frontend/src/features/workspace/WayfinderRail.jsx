@@ -11,6 +11,7 @@ import {
 import { STAR_COLOR_HEX } from "../../api/index.js";
 import { Button } from "../../components/ui/index.js";
 import { getConstellations } from "../canvas-prototype/graph/graph.js";
+import { getSystemCounts } from "../../app/session-state.js";
 import { computeStarDegrees } from "./constants.js";
 
 function useIsMobileViewport(mobilePreview) {
@@ -46,6 +47,8 @@ export function WayfinderRail({
   systems = [],
   graphs = {},
   revisions = {},
+  systemMeta = {},
+  systemLoadState = {},
   starColors = {},
   canvasLevel = "universe",
   activeGalaxyId = null,
@@ -89,11 +92,21 @@ export function WayfinderRail({
   }, [activeGalaxyId, activeSystemId]);
 
   const query = filter.trim().toLowerCase();
+  const countState = useMemo(
+    () => ({
+      graphs,
+      systemMeta,
+      systemLoadState: Object.keys(systemLoadState).length > 0 ? systemLoadState : undefined,
+    }),
+    [graphs, systemMeta, systemLoadState],
+  );
 
   const { rows, rowIndexById } = useMemo(() => {
     const degreesMap = new Map();
     for (const sys of systems) {
-      degreesMap.set(sys.id, computeStarDegrees(graphs[sys.id]));
+      if (getSystemCounts(countState, sys.id).isLoaded) {
+        degreesMap.set(sys.id, computeStarDegrees(graphs[sys.id]));
+      }
     }
 
     const built = [];
@@ -122,6 +135,7 @@ export function WayfinderRail({
         const matchingSystems = galaxySystems.filter((sys) => {
           if (!query || galaxyMatch) return true;
           if (sys.name.toLowerCase().includes(query)) return true;
+          if (!getSystemCounts(countState, sys.id).isLoaded) return false;
           const sysStars = graphs[sys.id]?.stars ?? [];
           return sysStars.some((star) => star.name.toLowerCase().includes(query));
         });
@@ -149,14 +163,26 @@ export function WayfinderRail({
 
         if (isGalaxyExpanded) {
           for (const sys of matchingSystems) {
-            const sysStars = graphs[sys.id]?.stars ?? [];
+            const counts = getSystemCounts(countState, sys.id);
+            const isLoaded = counts.isLoaded;
+            const sysStars = isLoaded ? (graphs[sys.id]?.stars ?? []) : [];
             const sysMatch = !query || galaxyMatch || sys.name.toLowerCase().includes(query);
             const matchingStars = sysStars.filter(
               (star) => sysMatch || star.name.toLowerCase().includes(query),
             );
             const sExpandKey = `system:${sys.id}`;
             const sKey = `system:${sys.id}`;
-            const isSystemExpanded = Boolean(query) || Boolean(expanded[sExpandKey]);
+            const isSystemExpanded = isLoaded && (Boolean(query) || Boolean(expanded[sExpandKey]));
+            const rev = revisions[sys.id] ?? 0;
+            const unloadedStarCount = counts.starCount;
+            const meta = !isLoaded && unloadedStarCount > 0
+              ? `r${rev} · ${unloadedStarCount}`
+              : `r${rev}`;
+            const metaTitle = !isLoaded
+              ? (unloadedStarCount > 0
+                ? `${unloadedStarCount} ${unloadedStarCount === 1 ? "star" : "stars"} (not loaded yet)`
+                : "Not loaded yet")
+              : undefined;
 
             built.push({
               key: sKey,
@@ -168,9 +194,10 @@ export function WayfinderRail({
               depth: 2,
               parentKey: gKey,
               expandKey: sExpandKey,
-              isBranch: sysStars.length > 0,
+              isBranch: isLoaded && sysStars.length > 0,
               isExpanded: isSystemExpanded,
-              meta: `r${revisions[sys.id] ?? 0}`,
+              meta,
+              metaTitle,
               selected: (canvasLevel === "galaxy" && selectedSystemId === sys.id)
                 || (canvasLevel === "system" && activeSystemId === sys.id && !selectedStarId),
             });
@@ -212,6 +239,7 @@ export function WayfinderRail({
     systems,
     graphs,
     revisions,
+    countState,
     starColors,
     expanded,
     query,
@@ -233,14 +261,22 @@ export function WayfinderRail({
     let starCount = 0;
     let linkCount = 0;
     let constellationCount = 0;
+    let loadedCount = 0;
+    let unloadedCount = 0;
     for (const sys of scopeSystems) {
-      const graph = graphs[sys.id] ?? { stars: [], connections: [] };
-      starCount += graph.stars.length;
-      linkCount += graph.connections.length;
-      constellationCount += getConstellations(graph).length;
+      const counts = getSystemCounts(countState, sys.id);
+      starCount += counts.starCount;
+      linkCount += counts.connectionCount;
+      if (counts.isLoaded) {
+        loadedCount += 1;
+        const graph = graphs[sys.id] ?? { stars: [], connections: [] };
+        constellationCount += getConstellations(graph).length;
+      } else {
+        unloadedCount += 1;
+      }
     }
-    return { starCount, linkCount, constellationCount };
-  }, [canvasLevel, activeSystemId, activeGalaxyId, systems, graphs]);
+    return { starCount, linkCount, constellationCount, loadedCount, unloadedCount };
+  }, [canvasLevel, activeSystemId, activeGalaxyId, systems, graphs, countState]);
 
   const activeTabKey = useMemo(() => {
     if (focusedId && rowIndexById.has(focusedId)) return focusedId;
@@ -500,7 +536,7 @@ export function WayfinderRail({
                     ) : null}
 
                     {row.meta ? (
-                      <span className="tree-meta">{row.meta}</span>
+                      <span className="tree-meta" title={row.metaTitle}>{row.meta}</span>
                     ) : null}
                   </div>
                 );
@@ -515,7 +551,15 @@ export function WayfinderRail({
             {" · "}
             {footerCounts.linkCount} {footerCounts.linkCount === 1 ? "link" : "links"}
             {" · "}
-            {footerCounts.constellationCount} {footerCounts.constellationCount === 1 ? "constellation" : "constellations"}
+            {footerCounts.unloadedCount > 0 && footerCounts.loadedCount === 0
+              ? "not loaded"
+              : (
+                <>
+                  {footerCounts.constellationCount}{" "}
+                  {footerCounts.constellationCount === 1 ? "constellation" : "constellations"}
+                  {footerCounts.unloadedCount > 0 ? " loaded" : ""}
+                </>
+              )}
           </span>
         </div>
       </aside>

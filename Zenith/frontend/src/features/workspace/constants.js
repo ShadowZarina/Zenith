@@ -21,7 +21,7 @@ export const BACKEND_STATE_SHORT_LABELS = Object.freeze({
 });
 
 export const ROLE_LABELS = Object.freeze({
-  owner: "Owner",
+  owner: "Editor (owner)",
   viewer: "Viewer",
   sandbox: "Sandbox",
 });

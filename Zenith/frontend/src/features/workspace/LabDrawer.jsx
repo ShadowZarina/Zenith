@@ -36,6 +36,9 @@ export function LabDrawer({
   onToggleSpriteSlots,
   universeData = null,
   activeSystemId = null,
+  isLiveSession = false,
+  loadedSystemsCount = null,
+  totalSystemsCount = null,
 }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -49,17 +52,28 @@ export function LabDrawer({
   }, [open, onClose]);
 
   const metrics = useMemo(
-    () => estimateUniverseMetrics(universeData ?? {}, activeSystemId),
-    [universeData, activeSystemId],
+    () => (open ? estimateUniverseMetrics(universeData ?? {}, activeSystemId) : null),
+    [open, universeData, activeSystemId],
   );
 
-  if (!open) return null;
+  if (!open || !metrics) return null;
 
   const activeHealthPreset = healthMode === "live"
     ? "live"
     : healthMode === "degraded"
       ? "degraded"
       : simulatedLatencyMs;
+
+  const liveDisabledStyle = isLiveSession
+    ? { opacity: 0.45, cursor: "not-allowed" }
+    : undefined;
+
+  const showLoadedSystemsNote = Boolean(
+    isLiveSession
+    && loadedSystemsCount != null
+    && totalSystemsCount != null
+    && loadedSystemsCount < totalSystemsCount,
+  );
 
   return (
     <div
@@ -85,6 +99,27 @@ export function LabDrawer({
           <X size={14} strokeWidth={1.5} aria-hidden="true" />
         </Button>
       </div>
+
+      {isLiveSession ? (
+        <div
+          role="status"
+          className="secret-box"
+          style={{
+            padding: "8px 10px",
+            gap: 4,
+            marginBottom: 4,
+            borderColor: "var(--accent-sage-line)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--accent-sage)" }}>
+            <span className="pill-dot sage" aria-hidden="true" />
+            <span>Live API mode</span>
+          </div>
+          <p className="inline-hint" style={{ margin: 0, lineHeight: 1.4 }}>
+            Connected to the real backend. Role and simulated backend states apply in <strong>Sandbox</strong> only.
+          </p>
+        </div>
+      ) : null}
 
       <div className="lab-section">
         <div className="field-label"><span>Page</span></div>
@@ -142,7 +177,11 @@ export function LabDrawer({
               type="button"
               className={`lab-state-btn ${idx === 6 ? "span-2" : ""}`}
               aria-pressed={backendState === item.id}
-              onClick={() => onChangeBackendState?.(item.id)}
+              disabled={isLiveSession}
+              style={liveDisabledStyle}
+              onClick={() => {
+                if (!isLiveSession) onChangeBackendState?.(item.id);
+              }}
             >
               <span className={`pill-dot ${item.tone}`} aria-hidden="true" />
               <span>{item.buttonLabel}</span>
@@ -159,7 +198,11 @@ export function LabDrawer({
                   key={code}
                   type="button"
                   aria-pressed={errorCode === code}
-                  onClick={() => onChangeErrorCode?.(code)}
+                  disabled={isLiveSession}
+                  style={liveDisabledStyle}
+                  onClick={() => {
+                    if (!isLiveSession) onChangeErrorCode?.(code);
+                  }}
                 >
                   {code}
                 </button>
@@ -175,14 +218,22 @@ export function LabDrawer({
               <button
                 type="button"
                 aria-pressed={limitMode === "409"}
-                onClick={() => onChangeLimitMode?.("409")}
+                disabled={isLiveSession}
+                style={liveDisabledStyle}
+                onClick={() => {
+                  if (!isLiveSession) onChangeLimitMode?.("409");
+                }}
               >
                 409 Limit
               </button>
               <button
                 type="button"
                 aria-pressed={limitMode === "413"}
-                onClick={() => onChangeLimitMode?.("413")}
+                disabled={isLiveSession}
+                style={liveDisabledStyle}
+                onClick={() => {
+                  if (!isLiveSession) onChangeLimitMode?.("413");
+                }}
               >
                 413 Size
               </button>
@@ -197,21 +248,33 @@ export function LabDrawer({
           <button
             type="button"
             aria-pressed={role === "owner"}
-            onClick={() => onChangeRole?.("owner")}
+            disabled={isLiveSession}
+            style={liveDisabledStyle}
+            onClick={() => {
+              if (!isLiveSession) onChangeRole?.("owner");
+            }}
           >
-            Owner
+            Editor (owner)
           </button>
           <button
             type="button"
             aria-pressed={role === "viewer"}
-            onClick={() => onChangeRole?.("viewer")}
+            disabled={isLiveSession}
+            style={liveDisabledStyle}
+            onClick={() => {
+              if (!isLiveSession) onChangeRole?.("viewer");
+            }}
           >
             Viewer
           </button>
           <button
             type="button"
             aria-pressed={role === "sandbox"}
-            onClick={() => onChangeRole?.("sandbox")}
+            disabled={isLiveSession}
+            style={liveDisabledStyle}
+            onClick={() => {
+              if (!isLiveSession) onChangeRole?.("sandbox");
+            }}
           >
             Sandbox
           </button>
@@ -242,6 +305,11 @@ export function LabDrawer({
 
       <div className="lab-section">
         <div className="popover-title"><span>B1–B4 Capacity Meters</span></div>
+        {showLoadedSystemsNote ? (
+          <p className="inline-hint" style={{ margin: "0 0 8px", lineHeight: 1.4 }}>
+            {`Includes loaded systems only (${loadedSystemsCount} / ${totalSystemsCount} loaded).`}
+          </p>
+        ) : null}
         <div className="meter-list">
           <div className="meter-row">
             <div className="meter-head">
@@ -286,10 +354,17 @@ export function LabDrawer({
           <div className="meter-row">
             <div className="meter-head">
               <span>grants (max 63 viewers)</span>
-              <span className="mono">{metrics.counts.grants} / {LIMITS.MAX_GRANTS} ({metrics.counts.viewers}v)</span>
+              <span className="mono">
+                {isLiveSession
+                  ? "Not exposed by live API"
+                  : `${metrics.counts.grants} / ${LIMITS.MAX_GRANTS} (${metrics.counts.viewers}v)`}
+              </span>
             </div>
             <div className="meter-track">
-              <div className="meter-fill sage" style={{ width: `${metrics.percents.grants}%` }} />
+              <div
+                className="meter-fill sage"
+                style={{ width: isLiveSession ? "0%" : `${metrics.percents.grants}%` }}
+              />
             </div>
           </div>
 

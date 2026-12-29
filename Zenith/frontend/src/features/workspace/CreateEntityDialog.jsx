@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { LIMITS } from "../../api/index.js";
 import { Button, Dialog, DialogPopup } from "../../components/ui/index.js";
@@ -18,17 +18,30 @@ export function CreateEntityDialog({
   const [galaxyId, setGalaxyId] = useState(activeGalaxyId ?? galaxies[0]?.id ?? "");
   const [color, setColor] = useState("iris");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const openGenRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      openGenRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    openGenRef.current += 1;
+    setSubmitting(false);
     if (open) {
       setName("");
       setGalaxyId(activeGalaxyId ?? galaxies[0]?.id ?? "");
       setColor("iris");
       setError("");
     }
-    // Reset only when dialog opens or switches entity kind so parent array churn never wipes drafts.
+    // Reset only when dialog opens or switches entity kind so background activeGalaxyId or parent array churn never wipes drafts or resets submitting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, kind, activeGalaxyId]);
+  }, [open, kind]);
 
   const effectiveKind = kind ?? "star";
   const title = effectiveKind === "galaxy"
@@ -62,8 +75,14 @@ export function CreateEntityDialog({
     return "";
   })();
 
-  function handleSubmit(event) {
+  function handleDialogOpenChange(nextOpen) {
+    if (!nextOpen && submitting) return;
+    onOpenChange?.(nextOpen);
+  }
+
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (submitting) return;
     if (limitMessage) {
       setError(limitMessage);
       return;
@@ -88,19 +107,36 @@ export function CreateEntityDialog({
         ? { kind: "system", name: trimmed, galaxyId }
         : { kind: "star", name: trimmed, color };
 
-    onSubmit?.(payload);
-    onOpenChange?.(false);
+    const requestGen = openGenRef.current;
+    setError("");
+    setSubmitting(true);
+    try {
+      await onSubmit?.(payload);
+      if (!mountedRef.current || requestGen !== openGenRef.current) return;
+      setSubmitting(false);
+      onOpenChange?.(false);
+    } catch (err) {
+      if (!mountedRef.current || requestGen !== openGenRef.current) return;
+      setSubmitting(false);
+      setError(err?.message || "Could not create. Please try again.");
+    }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogPopup
         title={title}
         description={description}
+        showClose={!submitting}
         container={portalContainer}
         footer={(
           <>
-            <Button size="sm" variant="ghost" onClick={() => onOpenChange?.(false)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={submitting}
+              onClick={() => handleDialogOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -108,9 +144,9 @@ export function CreateEntityDialog({
               variant="primary"
               type="submit"
               form="create-entity-form"
-              disabled={Boolean(limitMessage)}
+              disabled={Boolean(limitMessage) || submitting}
             >
-              {title}
+              {submitting ? "Creating…" : title}
             </Button>
           </>
         )}
@@ -140,6 +176,7 @@ export function CreateEntityDialog({
                 if (error) setError("");
               }}
               maxLength={LIMITS.MAX_NAME_LENGTH}
+              disabled={submitting}
               placeholder={
                 effectiveKind === "galaxy"
                   ? "e.g., Research labs"
@@ -161,6 +198,7 @@ export function CreateEntityDialog({
                 id="create-entity-galaxy"
                 className="input"
                 value={galaxyId}
+                disabled={submitting}
                 onChange={(event) => setGalaxyId(event.target.value)}
               >
                 {galaxies.map((galaxy) => (
@@ -190,6 +228,7 @@ export function CreateEntityDialog({
                       className="color-swatch-box"
                       aria-pressed={isSelected}
                       aria-label={`${swatch.label} swatch`}
+                      disabled={submitting}
                       onClick={() => setColor(swatch.id)}
                       style={{
                         background: swatch.hex,
@@ -200,7 +239,8 @@ export function CreateEntityDialog({
                           ? "1.5px solid var(--ink-primary)"
                           : "1px solid rgba(255, 255, 255, 0.16)",
                         boxShadow: isSelected ? "0 0 0 2px var(--bg-elevated), 0 0 0 3.5px var(--accent-iris)" : "none",
-                        cursor: "pointer",
+                        opacity: submitting ? 0.6 : 1,
+                        cursor: submitting ? "not-allowed" : "pointer",
                       }}
                     >
                       {isSelected ? (

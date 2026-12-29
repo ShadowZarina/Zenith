@@ -11,6 +11,7 @@ import {
 import { LIMITS } from "../../api/index.js";
 import { Button, TagCombobox } from "../../components/ui/index.js";
 import { getConstellations } from "../canvas-prototype/graph/graph.js";
+import { getSystemCounts } from "../../app/session-state.js";
 import {
   SHORTCUT_LEGEND,
   SWATCH_META,
@@ -39,6 +40,16 @@ function stopCanvasPointer(event) {
   event.stopPropagation();
 }
 
+function getUnloadedSystemHint(loadState, isViewingActiveSystem) {
+  if (isViewingActiveSystem && loadState === "loading") {
+    return "Loading stars and connections…";
+  }
+  if (isViewingActiveSystem && loadState === "error") {
+    return "Could not load this star system yet — use Retry on the canvas to try again.";
+  }
+  return "Snapshot not loaded yet — open this system to load its stars and connections.";
+}
+
 export function InspectorRail({
   open = true,
   mobileSheet = "peek",
@@ -53,6 +64,8 @@ export function InspectorRail({
   systems = [],
   graphs = {},
   revisions = {},
+  systemMeta = {},
+  systemLoadState = {},
   starColors = {},
   activeGalaxy = null,
   activeSystem = null,
@@ -118,6 +131,15 @@ export function InspectorRail({
   const targetGalaxy = selectedGalaxy ?? (canvasLevel === "galaxy" ? activeGalaxy : null);
   const targetSystem = selectedSystem ?? (canvasLevel === "system" && !selectedStar && !selectedConnection ? activeSystem : null);
 
+  const countState = useMemo(
+    () => ({
+      graphs,
+      systemMeta,
+      systemLoadState: Object.keys(systemLoadState).length > 0 ? systemLoadState : undefined,
+    }),
+    [graphs, systemMeta, systemLoadState],
+  );
+
   const galaxyStats = useMemo(() => {
     if (!targetGalaxy) return null;
     const childSystems = systems.filter((sys) => sys.galaxyId === targetGalaxy.id);
@@ -125,9 +147,9 @@ export function InspectorRail({
     let totalStars = 0;
     let totalLinks = 0;
     for (const sys of childSystems) {
-      const g = graphs[sys.id] ?? { stars: [], connections: [] };
-      totalStars += g.stars.length;
-      totalLinks += g.connections.length;
+      const counts = getSystemCounts(countState, sys.id);
+      totalStars += counts.starCount;
+      totalLinks += counts.connectionCount;
     }
     return {
       systemCount: childSystems.length,
@@ -135,18 +157,32 @@ export function InspectorRail({
       totalStars,
       totalLinks,
     };
-  }, [targetGalaxy, systems, graphs]);
+  }, [targetGalaxy, systems, countState]);
 
   const systemStats = useMemo(() => {
     if (!targetSystem) return null;
-    const graph = graphs[targetSystem.id] ?? { stars: [], connections: [] };
+    const counts = getSystemCounts(countState, targetSystem.id);
+    const loadState = systemLoadState[targetSystem.id] ?? (counts.isLoaded ? "loaded" : "idle");
+    if (counts.isLoaded) {
+      const graph = graphs[targetSystem.id] ?? { stars: [], connections: [] };
+      return {
+        revision: revisions[targetSystem.id] ?? 0,
+        starCount: counts.starCount,
+        linkCount: counts.connectionCount,
+        constellationCount: getConstellations(graph).length,
+        isLoaded: true,
+        loadState: "loaded",
+      };
+    }
     return {
       revision: revisions[targetSystem.id] ?? 0,
-      starCount: graph.stars.length,
-      linkCount: graph.connections.length,
-      constellationCount: getConstellations(graph).length,
+      starCount: counts.starCount,
+      linkCount: counts.connectionCount,
+      constellationCount: null,
+      isLoaded: false,
+      loadState,
     };
-  }, [targetSystem, graphs, revisions]);
+  }, [targetSystem, graphs, revisions, countState, systemLoadState]);
 
   const hasSelection = Boolean(selectedStar || selectedConnection || selectedGalaxy || selectedSystem);
 
@@ -548,9 +584,17 @@ export function InspectorRail({
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
                   <span style={{ color: "var(--ink-muted)" }}>Constellations</span>
-                  <span className="mono">{systemStats.constellationCount}</span>
+                  <span className="mono">{systemStats.constellationCount === null ? "—" : systemStats.constellationCount}</span>
                 </div>
               </div>
+              {!systemStats.isLoaded ? (
+                <p className="inline-hint" style={{ marginTop: 0 }}>
+                  {getUnloadedSystemHint(
+                    systemStats.loadState,
+                    canvasLevel === "system" && activeSystem?.id === selectedSystem.id,
+                  )}
+                </p>
+              ) : null}
               <Button
                 variant="primary"
                 onClick={() => onOpenSystem?.(selectedSystem.id)}
@@ -585,7 +629,9 @@ export function InspectorRail({
                     : canvasLevel === "galaxy" && activeGalaxy && galaxyStats
                       ? `${galaxyStats.systemCount} star systems · ${galaxyStats.totalStars} stars · ${galaxyStats.totalLinks} links.`
                       : activeSystem && systemStats
-                        ? `rev ${systemStats.revision} · ${systemStats.starCount} stars · ${systemStats.linkCount} links · ${systemStats.constellationCount} constellations.`
+                        ? systemStats.isLoaded
+                          ? `rev ${systemStats.revision} · ${systemStats.starCount} stars · ${systemStats.linkCount} links · ${systemStats.constellationCount} constellations.`
+                          : `rev ${systemStats.revision} · ${systemStats.starCount} stars · ${systemStats.linkCount} links · — constellations. ${getUnloadedSystemHint(systemStats.loadState, canvasLevel === "system")}`
                         : "Select a star or connection to edit its details."}
                 </p>
               </div>
