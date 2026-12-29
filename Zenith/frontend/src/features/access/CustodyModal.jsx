@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy, Download, Link2 } from "lucide-react";
-import { Button, Dialog, DialogPopup } from "../../components/ui/index.js";
+import {
+  Button,
+  Dialog,
+  DialogPopup,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "../../components/ui/index.js";
 import { formatRoomCode } from "../../api/index.js";
 import { buildViewerInviteUrl } from "../../app/hash-sync.js";
 
@@ -216,34 +223,56 @@ export function CustodyModal({
               <div className="field-label" style={{ marginBottom: 0 }}>
                 <span>{row.label}</span>
               </div>
-              <div className="secret-box-row" style={{ flexWrap: "wrap" }}>
+              <div className="secret-box-row">
                 <code className="secret-value">{row.value}</code>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  <Button
-                    size="sm"
-                    onClick={() => handleCopy(row.id, row.value)}
-                    aria-label={isCopied ? `${row.label} copied` : `${copyButtonText} for ${row.label}`}
-                  >
-                    {isCopied ? (
-                      <Check size={13} strokeWidth={1.5} aria-hidden="true" />
-                    ) : (
-                      <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
-                    )}
-                    {isCopied ? "Copied" : copyButtonText}
-                  </Button>
+                <div className="secret-box-actions">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="secret-action-btn"
+                          active={isCopied}
+                          onClick={() => handleCopy(row.id, row.value)}
+                          aria-label={isCopied ? `${row.label} copied` : `${copyButtonText} for ${row.label}`}
+                        >
+                          {isCopied ? (
+                            <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                          ) : (
+                            <Copy size={15} strokeWidth={1.5} aria-hidden="true" />
+                          )}
+                        </Button>
+                      }
+                    />
+                    <TooltipContent container={portalContainer}>
+                      {isCopied ? "Copied" : copyButtonText}
+                    </TooltipContent>
+                  </Tooltip>
                   {row.inviteUrl ? (
-                    <Button
-                      size="sm"
-                      onClick={() => handleCopy(`${row.id}-invite`, row.inviteUrl)}
-                      aria-label={isInviteCopied ? "Viewer invite link copied" : "Copy invite link"}
-                    >
-                      {isInviteCopied ? (
-                        <Check size={13} strokeWidth={1.5} aria-hidden="true" />
-                      ) : (
-                        <Link2 size={13} strokeWidth={1.5} aria-hidden="true" />
-                      )}
-                      {isInviteCopied ? "Copied" : "Copy invite link"}
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="secret-action-btn"
+                            active={isInviteCopied}
+                            onClick={() => handleCopy(`${row.id}-invite`, row.inviteUrl)}
+                            aria-label={isInviteCopied ? "Viewer invite link copied" : "Copy invite link"}
+                          >
+                            {isInviteCopied ? (
+                              <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                            ) : (
+                              <Link2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                            )}
+                          </Button>
+                        }
+                      />
+                      <TooltipContent container={portalContainer}>
+                        {isInviteCopied ? "Invite link copied" : "Copy invite link"}
+                      </TooltipContent>
+                    </Tooltip>
                   ) : null}
                 </div>
               </div>

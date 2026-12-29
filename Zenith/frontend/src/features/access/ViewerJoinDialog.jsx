@@ -32,7 +32,7 @@ export function ViewerJoinDialog({
     }}>
       <DialogPopup
         title="Join as Viewer"
-        description={`Open room ${formatRoomCode(prompt.input.roomCode)} with read-only access.`}
+        description={`Open universe ${formatRoomCode(prompt.input.roomCode)} with read-only access.`}
         container={portalContainer}
         showClose={!joining}
         footer={(

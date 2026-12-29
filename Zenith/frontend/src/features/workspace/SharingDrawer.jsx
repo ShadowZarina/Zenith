@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { LIMITS, formatRoomCode } from "../../api/index.js";
 import { buildViewerInviteUrl } from "../../app/hash-sync.js";
-import { Button, Drawer, DrawerPopup } from "../../components/ui/index.js";
+import { Button, Drawer, DrawerPopup, Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/index.js";
 
 const VIEWER_ACCESS_LABELS = Object.freeze({
   key: "Key required",
@@ -286,57 +286,179 @@ export function SharingDrawer({
         title="Sharing & Keys"
         description={description}
         container={portalContainer}
+        className="sharing-drawer"
+        bodyClassName="sharing-drawer-body"
       >
-        <div className="secret-box">
-          <div className="field-label" style={{ marginBottom: 0 }}>
-            <span>Room code</span>
-            <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>
+        <div className="secret-box sharing-card">
+          <div className="sharing-card-head">
+            <span className="sharing-label">Room code</span>
+            <span className="sharing-pill is-neutral">
               {mode === "owner" ? "Editor (owner)" : mode}
             </span>
           </div>
           <div className="secret-box-row">
-            <span className="secret-value" style={{ fontSize: 15, letterSpacing: "0.1em" }}>
+            <code className="secret-value sharing-room-code">
               {formattedRoomCode || "—"}
-            </span>
-            <Button
-              size="sm"
-              onClick={() => copyValue(formattedRoomCode, "room-code", "Room code")}
-              disabled={!formattedRoomCode}
-            >
-              {copiedId === "room-code" ? (
-                <>
-                  <Check size={13} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
-                  <span>Copy</span>
-                </>
-              )}
-            </Button>
+            </code>
+            <div className="secret-box-actions">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="secret-action-btn"
+                      active={copiedId === "room-code"}
+                      onClick={() => copyValue(formattedRoomCode, "room-code", "Room code")}
+                      disabled={!formattedRoomCode}
+                      aria-label={copiedId === "room-code" ? "Room code copied" : "Copy room code"}
+                    >
+                      {copiedId === "room-code" ? (
+                        <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                      ) : (
+                        <Copy size={15} strokeWidth={1.5} aria-hidden="true" />
+                      )}
+                    </Button>
+                  }
+                />
+                <TooltipContent container={portalContainer}>
+                  {copiedId === "room-code" ? "Copied" : "Copy room code"}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         </div>
 
+        {!pendingAction && resolvedViewerAccess === "public" && publicInviteUrl ? (
+          <div className="secret-box sharing-card is-sky-accent">
+            <div className="sharing-card-head">
+              <span className="sharing-label" style={{ color: "var(--accent-sky)" }}>
+                Public viewer invite link
+              </span>
+            </div>
+            <div className="secret-box-row">
+              <code className="secret-value secret-value-link" title={publicInviteUrl}>
+                {publicInviteUrl}
+              </code>
+              <div className="secret-box-actions">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="secret-action-btn"
+                        active={copiedId === "public-invite"}
+                        onClick={() => copyValue(publicInviteUrl, "public-invite", "Public viewer invite link")}
+                        aria-label={copiedId === "public-invite" ? "Public viewer invite link copied" : "Copy public viewer invite link"}
+                      >
+                        {copiedId === "public-invite" ? (
+                          <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                        ) : (
+                          <Link2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                        )}
+                      </Button>
+                    }
+                  />
+                  <TooltipContent container={portalContainer}>
+                    {copiedId === "public-invite" ? "Invite link copied" : "Copy invite link"}
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            </div>
+            <p className="sharing-note">
+              Anyone with the room code can view this universe read-only.
+            </p>
+          </div>
+        ) : null}
+
+        {!pendingAction && resolvedViewerAccess === "key" && rotatedKey ? (
+          <div className="secret-box sharing-card is-sage-accent">
+            <div className="sharing-card-head">
+              <span className="sharing-label" style={{ color: "var(--accent-sage)" }}>
+                New reusable viewer room key
+              </span>
+            </div>
+            <div className="secret-box-row">
+              <code className="secret-value secret-value-link" title={rotatedKey}>
+                {rotatedKey}
+              </code>
+              <div className="secret-box-actions">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="secret-action-btn"
+                        active={copiedId === "rotated-viewer"}
+                        onClick={() => copyValue(rotatedKey, "rotated-viewer", "New viewer room key")}
+                        aria-label={copiedId === "rotated-viewer" ? "New viewer room key copied" : "Copy new viewer room key"}
+                      >
+                        {copiedId === "rotated-viewer" ? (
+                          <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                        ) : (
+                          <Copy size={15} strokeWidth={1.5} aria-hidden="true" />
+                        )}
+                      </Button>
+                    }
+                  />
+                  <TooltipContent container={portalContainer}>
+                    {copiedId === "rotated-viewer" ? "Copied" : "Copy key"}
+                  </TooltipContent>
+                </Tooltip>
+                {rotatedInviteUrl ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="secret-action-btn"
+                          active={copiedId === "rotated-viewer-invite"}
+                          onClick={() => copyValue(rotatedInviteUrl, "rotated-viewer-invite", "Viewer invite link")}
+                          aria-label={copiedId === "rotated-viewer-invite" ? "Viewer invite link copied" : "Copy viewer invite link"}
+                        >
+                          {copiedId === "rotated-viewer-invite" ? (
+                            <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+                          ) : (
+                            <Link2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                          )}
+                        </Button>
+                      }
+                    />
+                    <TooltipContent container={portalContainer}>
+                      {copiedId === "rotated-viewer-invite" ? "Invite link copied" : "Copy invite link"}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
+              </div>
+            </div>
+            <p className="sharing-note">
+              Shown once — save this key now. Older viewer keys and active viewer sessions stop working immediately.
+            </p>
+          </div>
+        ) : null}
+
         {isLiveMode ? (
-          <div className="secret-box">
-            <div className="field-label" style={{ marginBottom: 0 }}>
-              <span>Viewer access</span>
+          <div className="sharing-status-block">
+            <div className="sharing-card-head">
+              <span className="sharing-label">Viewer access</span>
               <span
-                className="mono"
-                style={{
-                  fontSize: 10.5,
-                  color: resolvedViewerAccess === "public"
-                    ? "var(--accent-sky, var(--accent-sage))"
+                className={`sharing-pill ${
+                  resolvedViewerAccess === "public"
+                    ? "is-sky"
                     : resolvedViewerAccess === "off"
-                      ? "var(--accent-rose)"
-                      : "var(--accent-sage)",
-                }}
+                      ? "is-rose"
+                      : resolvedViewerAccess === "unknown"
+                        ? "is-amber"
+                        : "is-sage"
+                }`}
               >
                 {viewerAccessLabel}
               </span>
             </div>
-            <p className="inline-hint" style={{ margin: 0, lineHeight: 1.5, color: "var(--ink-secondary)" }}>
+            <p className="sharing-note is-muted">
               {liveNotice}
             </p>
           </div>
@@ -348,17 +470,17 @@ export function SharingDrawer({
                 {activeCount} / {LIMITS.MAX_GRANTS} · {viewerCount} / {LIMITS.MAX_VIEWERS} viewers
               </span>
             </div>
-            <p className="inline-hint" style={{ marginTop: 0, marginBottom: 8 }}>
+            <p className="inline-hint" style={{ marginTop: 0, marginBottom: 10 }}>
               Mock preview of 7-day expiring browser sessions (sample room keys shown only in sandbox). The live API never returns stored keys, verifiers, or a session list after one-time issuance or rotation.
             </p>
-            <div className="meter-track" style={{ marginBottom: 10 }}>
+            <div className="meter-track" style={{ marginBottom: 12 }}>
               <div
                 className="meter-fill sage"
                 style={{ width: `${Math.min(100, (activeCount / LIMITS.MAX_GRANTS) * 100)}%` }}
               />
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {grants.length === 0 ? (
                 <p className="inline-hint" style={{ marginTop: 0 }}>No browser session records loaded.</p>
               ) : (
@@ -431,78 +553,8 @@ export function SharingDrawer({
           </div>
         ) : null}
 
-        {!pendingAction && resolvedViewerAccess === "public" && publicInviteUrl ? (
-          <div className="secret-box" style={{ borderColor: "var(--accent-sky-line, var(--accent-sage-line))" }}>
-            <div className="field-label" style={{ marginBottom: 0 }}>
-              <span style={{ color: "var(--accent-sky, var(--accent-sage))" }}>Public viewer invite link</span>
-            </div>
-            <div className="secret-box-row" style={{ flexWrap: "wrap" }}>
-              <span className="secret-value">{publicInviteUrl}</span>
-              <Button
-                size="sm"
-                onClick={() => copyValue(publicInviteUrl, "public-invite", "Public viewer invite link")}
-              >
-                {copiedId === "public-invite" ? (
-                  <>
-                    <Check size={13} strokeWidth={1.75} aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Link2 size={13} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Copy invite link</span>
-                  </>
-                )}
-              </Button>
-            </div>
-            <p className="inline-hint" style={{ marginTop: 0 }}>
-              Anyone with the room code can view this universe read-only.
-            </p>
-          </div>
-        ) : null}
-
-        {!pendingAction && resolvedViewerAccess === "key" && rotatedKey ? (
-          <div className="secret-box" style={{ borderColor: "var(--accent-sage-line)" }}>
-            <div className="field-label" style={{ marginBottom: 0 }}>
-              <span style={{ color: "var(--accent-sage)" }}>New reusable viewer room key issued</span>
-            </div>
-            <div className="secret-box-row" style={{ flexWrap: "wrap" }}>
-              <span className="secret-value">{rotatedKey}</span>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <Button
-                  size="sm"
-                  onClick={() => copyValue(rotatedKey, "rotated-viewer", "New viewer room key")}
-                >
-                  {copiedId === "rotated-viewer" ? "Copied" : "Copy"}
-                </Button>
-                {rotatedInviteUrl ? (
-                  <Button
-                    size="sm"
-                    onClick={() => copyValue(rotatedInviteUrl, "rotated-viewer-invite", "Viewer invite link")}
-                  >
-                    {copiedId === "rotated-viewer-invite" ? (
-                      <>
-                        <Check size={13} strokeWidth={1.75} aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Link2 size={13} strokeWidth={1.5} aria-hidden="true" />
-                        <span>Copy viewer invite link</span>
-                      </>
-                    )}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-            <p className="inline-hint" style={{ marginTop: 0 }}>
-              Save this reusable viewer room key now — older viewer keys stop working and all active viewer browser sessions are invalidated immediately.
-            </p>
-          </div>
-        ) : null}
-
         {statusMessage ? (
-          <p className="inline-hint" role="status" style={{ margin: 0, color: "var(--accent-sage)" }}>
+          <p className="sharing-feedback is-ok" role="status">
             {statusMessage}
           </p>
         ) : null}
@@ -513,48 +565,55 @@ export function SharingDrawer({
 
         {canManageAccess ? (
           <>
-            <div className="pop-sep" style={{ margin: "2px 0" }} />
+            <div className="pop-sep sharing-sep" />
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span className="rail-kicker">Viewer room key controls</span>
+            <div className="sharing-section">
+              <span className="rail-kicker">Viewer access controls</span>
               {resolvedViewerAccess === "unknown" ? (
-                <Button size="sm" disabled={busy} onClick={() => handleViewerAction("refresh")}>
+                <Button size="sm" className="sharing-full-btn" disabled={busy} onClick={() => handleViewerAction("refresh")}>
                   {pendingAction === "refresh" ? "Checking…" : "Check viewer access"}
                 </Button>
               ) : null}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                <Button size="sm" onClick={() => handleViewerAction("rotate")} disabled={!canChangeAccess || Boolean(confirmation)}>
+              <div className="sharing-action-grid">
+                <Button
+                  size="sm"
+                  className="sharing-grid-btn"
+                  onClick={() => handleViewerAction("rotate")}
+                  disabled={!canChangeAccess || Boolean(confirmation)}
+                >
                   <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
-                  <span>{pendingAction === "rotate" ? "Rotating…" : "Rotate viewer key"}</span>
+                  <span>{pendingAction === "rotate" ? "Rotating…" : "Rotate key"}</span>
                 </Button>
 
                 <Button
                   size="sm"
+                  className="sharing-grid-btn"
                   onClick={() => setConfirmation("public")}
                   disabled={!canChangeAccess || Boolean(confirmation) || resolvedViewerAccess === "public"}
                 >
                   <Globe size={13} strokeWidth={1.5} aria-hidden="true" />
                   <span>{pendingAction === "public" ? "Updating…" : "Make public"}</span>
                 </Button>
-
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setConfirmation("revoke")}
-                  disabled={!canChangeAccess || Boolean(confirmation)}
-                >
-                  {pendingAction === "revoke" ? "Revoking…" : "Revoke viewer access"}
-                </Button>
               </div>
 
+              <Button
+                variant="danger"
+                size="sm"
+                className="sharing-full-btn"
+                onClick={() => setConfirmation("revoke")}
+                disabled={!canChangeAccess || Boolean(confirmation)}
+              >
+                {pendingAction === "revoke" ? "Revoking…" : "Revoke viewer access"}
+              </Button>
+
               {confirmation ? (
-                <div className="secret-box" role="group" aria-label="Confirm viewer access change">
-                  <p role="alert" className="inline-hint" style={{ margin: 0 }}>
+                <div className="secret-box sharing-confirm-box" role="group" aria-label="Confirm viewer access change">
+                  <p role="alert" className="sharing-note">
                     {confirmation === "public"
                       ? PUBLIC_ACCESS_WARNING
                       : "All viewer sessions will end and existing viewer links will stop working."}
                   </p>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  <div className="sharing-confirm-actions">
                     <Button size="sm" variant="ghost" onClick={() => setConfirmation(null)}>Cancel</Button>
                     <Button size="sm" variant="danger" onClick={() => handleViewerAction(confirmation)}>
                       {confirmation === "public" ? "Confirm public access" : "Confirm revoke"}
@@ -563,55 +622,51 @@ export function SharingDrawer({
                 </div>
               ) : null}
 
-              <p className="inline-hint" style={{ marginTop: 0 }}>
-                Anyone with the room code can view this universe read-only when set to public.
-              </p>
-
-              <p className="inline-hint" style={{ marginTop: 0 }}>
-                Changing viewer access ends all current viewer sessions. Lost the Editor (owner) key? Use <strong>Recover Access</strong> on the Entry screen with your recovery code or password.
+              <p className="sharing-footnote">
+                Changing viewer access ends all current viewer sessions. Lost your Editor (owner) key? Use <strong>Recover Access</strong> on the Entry screen.
               </p>
             </div>
 
-            <div className="pop-sep" style={{ margin: "2px 0" }} />
+            <div className="pop-sep sharing-sep" />
 
-            <div
-              className="secret-box"
-              style={{ borderColor: "var(--accent-rose-line)", background: "rgba(223, 157, 168, 0.05)", gap: 10 }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--accent-rose)" }}>
+            <div className="secret-box sharing-card is-danger-zone">
+              <div className="sharing-danger-head">
                 <ShieldAlert size={15} strokeWidth={1.5} aria-hidden="true" />
-                <span style={{ fontSize: 12.5, fontWeight: 600 }}>Danger zone — Delete universe</span>
+                <span>Danger zone — Delete universe</span>
               </div>
               {deleteUnsavedWarning ? (
                 <p className="entry-error" role="status" style={{ margin: 0 }}>
                   {deleteUnsavedWarning}
                 </p>
               ) : null}
-              <p className="inline-hint" style={{ marginTop: 0, lineHeight: 1.45 }}>
+              <p className="sharing-note">
                 Permanently deletes this universe and all galaxies, star systems, stars, and connections inside it, and signs out every device. Type{" "}
                 <strong style={{ color: "var(--ink-primary)" }}>{universeName}</strong> to confirm.
               </p>
-              <input
-                className="input"
-                value={deleteConfirmName}
-                onChange={(event) => setDeleteConfirmName(event.target.value)}
-                placeholder={universeName}
-                aria-label="Type universe name to confirm deletion"
-              />
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={!canDelete}
-                onClick={handleDelete}
-              >
-                <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
-                <span>{deleting ? "Deleting…" : "Delete universe"}</span>
-              </Button>
+              <div className="sharing-danger-controls">
+                <input
+                  className="input"
+                  value={deleteConfirmName}
+                  onChange={(event) => setDeleteConfirmName(event.target.value)}
+                  placeholder={universeName}
+                  aria-label="Type universe name to confirm deletion"
+                />
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className="sharing-full-btn"
+                  disabled={!canDelete}
+                  onClick={handleDelete}
+                >
+                  <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{deleting ? "Deleting…" : "Delete universe"}</span>
+                </Button>
+              </div>
             </div>
           </>
         ) : (
-          <div className="secret-box">
-            <p className="inline-hint" style={{ marginTop: 0, lineHeight: 1.5, color: "var(--ink-secondary)" }}>
+          <div className="sharing-status-block">
+            <p className="sharing-note is-muted">
               Only the Editor (owner) can rotate the viewer room key, change viewer access, or delete this universe.
             </p>
           </div>
