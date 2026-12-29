@@ -25,13 +25,13 @@ The frontend team owns this phase. Schedule B7.1.1 and B7.2.1 before the first h
 
 **Dependencies and ownership** — P0 and B2.4.2. Own the creation adapter, `features/access/CreateUniverseDialog.jsx`, `CustodyModal.jsx` and tests.
 
-Send the creation attempt ID, name and recovery choice through the same-origin client. Use the B1 request header and browser cookie handling. Present the issued keys once and keep plaintext out of logs, URLs and persistent browser storage.
+Send the creation attempt ID, name, recovery choice and viewer mode through the same-origin client. Use the B1 request header and browser cookie handling. Show issued credentials once. Only viewer invites may carry a viewer key in the URL fragment. Keep secrets out of logs, query strings and persistent browser storage.
 
 **Acceptance criteria**
 
 - [ ] A successful creation opens the owner workspace and shows the correct recovery instructions.
 - [ ] The password choice never echoes the password. Dismissing custody clears the issued values from the UI.
-- [ ] A lost response shows an uncertain outcome and prevents a blind duplicate create.
+- [ ] A lost response or 5xx shows an uncertain outcome. Closing and reopening the dialog retains the attempt ID. Checking the current session sends no second create request.
 
 **Verification after approval** — Exercise both recovery modes, a duplicate attempt and a dropped response using a controlled request adapter. Inspect the request and state after dismissal.
 
@@ -43,7 +43,10 @@ Exchange the room code and selected key for a session. Restore identity with `GE
 
 **Acceptance criteria**
 
-- [ ] Owner and viewer join with their own keys. Invalid combinations show a neutral error.
+- [ ] Owners use their own key. Viewers use the viewer key for keyed universes and leave it blank for public universes. Invalid combinations show a neutral error.
+- [ ] Opening an invite immediately scrubs the fragment. Keep drafts and queued saves until they finish or the user explicitly discards drafts. Require confirmation before replacing an owner session. A failed join preserves the invite.
+- [ ] A successful join followed by a failed hierarchy read offers Resume for the new session.
+- [ ] Every Lab role preview stays local. Exercise edits, role changes and navigation with zero API mutations.
 - [ ] Reload restores a current session. Logout or expiry removes access and private cached state.
 - [ ] A failed live request shows an error and preserves the option to enter the sandbox.
 
@@ -58,10 +61,11 @@ Wire recovery and viewer key rotation or revocation to their B3 routes. Show rep
 **Acceptance criteria**
 
 - [ ] Recovery restores owner access and prompts the user to retain replacement credentials.
-- [ ] Viewer rotation and revocation report the server outcome. A viewer cannot access management controls.
+- [ ] Viewer rotation, public access and revocation report the server outcome. A viewer cannot access management controls.
+- [ ] Making an existing universe public requires confirmation. An uncertain change clears stale keys and checks current owner metadata without replacing the workspace. If that read fails, require a successful check before another sharing change.
 - [ ] A rejected operation leaves the current access state accurate and avoids exposing secrets.
 
-**Verification after approval** — Simulate successful recovery, replay, revoked access and a failed rotation. Confirm that previous secrets are absent after dismissal.
+**Verification after approval** — Simulate successful recovery, replay, revoked access, a rejected change and a committed change with a lost acknowledgement. Confirm that previous secrets are absent after dismissal and that dirty graphs survive metadata refresh.
 
 ## B5.3.1 — Browse and create persistent hierarchy
 
