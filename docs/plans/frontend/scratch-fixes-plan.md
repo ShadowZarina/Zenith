@@ -16,7 +16,7 @@ This blueprint resolves the five items in `docs/scratch.txt`:
 | --- | --- | --- | --- |
 | 1 | Dragging a galaxy or star system card should highlight it (plus star parity) | **In scope** | Frontend (`CosmosStage.jsx`, `CanvasPrototype.jsx`, `App.jsx`) |
 | 2 | Right-hand Inspector stays stuck showing "Enter galaxy" after entering a galaxy/system | **In scope** | Frontend (`App.jsx`, `InspectorRail.jsx`) |
-| 3 | Top-left metadata (`.level-hint`) collides with the collapsed Wayfinder toggle (`.edge-tab.is-left`) | **Deferred — separate conversation** | Frontend CSS/layout (do before shipping Item 5's collapsed default) |
+| 3 | Top-left metadata (`.level-hint`) collides with the collapsed Wayfinder toggle (`.edge-tab.is-left`) | **Moved to bottom-left (`atelier.css`)** | Mirrors `.zoom-pill` on desktop, mobile, and `mobilePreview` with ellipsis truncation |
 | 4 | Kahoot-style `[Adjective] [Noun]` session names + live "who is moving that thing" pill | **Deferred to B6 (WebSocket live viewing)** | See `docs/plans/backend/backend-persistence/phases/b6-live-viewing/slices.md` |
 | 5 | Sidebars minimized by default + lightweight 4–5 step spotlight navigation guide | **In scope** | Frontend (`App.jsx`, new guide module/component, `CommandPalette.jsx`, `atelier.css`) |
 

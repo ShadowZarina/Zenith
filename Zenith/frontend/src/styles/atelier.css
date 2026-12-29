@@ -1753,13 +1753,17 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
 
 .level-hint {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  bottom: 14px;
+  left: 14px;
   z-index: var(--z-canvas-ui);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 9px;
+  display: block;
+  height: 28px;
+  line-height: 26px;
+  max-width: calc(100% - 170px);
+  padding: 0 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border-radius: 5px;
   border: 1px solid var(--border-subtle);
   background: rgba(18, 20, 29, 0.78);
@@ -1769,6 +1773,41 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
   text-transform: uppercase;
   color: var(--ink-caption);
   pointer-events: none;
+}
+
+.canvas .react-flow__panel.react-flow__attribution,
+.canvas-wrap .react-flow__panel.react-flow__attribution {
+  right: 14px;
+  bottom: 46px;
+  margin: 0;
+  padding: 0 2px;
+  z-index: var(--z-canvas-ui);
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  opacity: 0.45;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.canvas .react-flow__panel.react-flow__attribution:hover,
+.canvas .react-flow__panel.react-flow__attribution:focus-within,
+.canvas-wrap .react-flow__panel.react-flow__attribution:hover,
+.canvas-wrap .react-flow__panel.react-flow__attribution:focus-within {
+  opacity: 0.85;
+}
+
+.canvas .react-flow__panel.react-flow__attribution a,
+.canvas-wrap .react-flow__panel.react-flow__attribution a {
+  color: var(--ink-caption);
+  text-decoration: none;
+}
+
+.canvas .react-flow__panel.react-flow__attribution a:hover,
+.canvas .react-flow__panel.react-flow__attribution a:focus-visible,
+.canvas-wrap .react-flow__panel.react-flow__attribution a:hover,
+.canvas-wrap .react-flow__panel.react-flow__attribution a:focus-visible {
+  color: var(--ink-secondary);
 }
 
 .color-swatch-box {
@@ -3084,6 +3123,16 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
     right: 10px;
     bottom: 72px;
   }
+  .level-hint {
+    left: 10px;
+    bottom: 72px;
+    max-width: calc(100% - 160px);
+  }
+  .canvas .react-flow__panel.react-flow__attribution,
+  .canvas-wrap .react-flow__panel.react-flow__attribution {
+    right: 10px;
+    bottom: 104px;
+  }
 
   .left-rail {
     position: absolute;
@@ -3222,6 +3271,19 @@ body.is-mobile-preview .zoom-pill,
 .app-shell.is-mobile-preview .zoom-pill {
   right: 10px;
   bottom: 68px;
+}
+body.is-mobile-preview .level-hint,
+.app-shell.is-mobile-preview .level-hint {
+  left: 10px;
+  bottom: 68px;
+  max-width: calc(100% - 160px);
+}
+body.is-mobile-preview .canvas .react-flow__panel.react-flow__attribution,
+body.is-mobile-preview .canvas-wrap .react-flow__panel.react-flow__attribution,
+.app-shell.is-mobile-preview .canvas .react-flow__panel.react-flow__attribution,
+.app-shell.is-mobile-preview .canvas-wrap .react-flow__panel.react-flow__attribution {
+  right: 10px;
+  bottom: 100px;
 }
 
 body.is-mobile-preview .left-rail,
