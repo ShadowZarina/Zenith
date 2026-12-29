@@ -1,7 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { Check, Copy, Download, Link2 } from "lucide-react";
 import { Button, Dialog, DialogPopup } from "../../components/ui/index.js";
 import { formatRoomCode } from "../../api/index.js";
+import { buildViewerInviteUrl } from "../../app/hash-sync.js";
+
+function makeViewerInviteUrl(roomCode, viewerKey = "") {
+  if (!roomCode) return "";
+  const origin = typeof window !== "undefined" ? window.location.origin : undefined;
+  const pathname = typeof window !== "undefined" ? window.location.pathname : undefined;
+  return buildViewerInviteUrl({ roomCode, viewerKey, origin, pathname });
+}
 
 function sanitizeFilename(name) {
   const cleaned = String(name || "zenith-universe")
@@ -18,10 +26,20 @@ function buildBackupText(custody) {
     custody.isRecovery ? "ZENITH — ROTATED UNIVERSE CREDENTIALS" : "ZENITH — UNIVERSE CREDENTIALS",
     `Universe: ${custody.universeName || "Untitled universe"}`,
     `Room code: ${roomCode}`,
-    `Owner key: ${custody.ownerKey}`,
+    `Editor (owner) key: ${custody.ownerKey}`,
   ];
   if (custody.viewerKey) {
     lines.push(`Viewer key: ${custody.viewerKey}`);
+    const inviteUrl = makeViewerInviteUrl(custody.roomCode, custody.viewerKey);
+    if (inviteUrl) {
+      lines.push(`Viewer invite link: ${inviteUrl}`);
+    }
+  } else if (custody.viewerAccess === "public") {
+    lines.push("Viewer access: Public read-only (no viewer key required)");
+    const inviteUrl = makeViewerInviteUrl(custody.roomCode, "");
+    if (inviteUrl) {
+      lines.push(`Viewer invite link: ${inviteUrl}`);
+    }
   }
   if (custody.recovery?.kind === "code" && custody.recovery.code) {
     lines.push(`Recovery code: ${custody.recovery.code}`);
@@ -111,12 +129,37 @@ export function CustodyModal({
   }
 
   const formattedRoomCode = custody?.roomCode ? formatRoomCode(custody.roomCode) : "";
+  const isPublicViewer = Boolean(custody && !custody.viewerKey && custody.viewerAccess === "public");
+  const viewerInviteUrl = custody?.viewerKey
+    ? makeViewerInviteUrl(custody.roomCode, custody.viewerKey)
+    : isPublicViewer
+      ? makeViewerInviteUrl(custody.roomCode, "")
+      : "";
   const secretRows = custody
     ? [
       { id: "roomCode", label: "Room code", value: formattedRoomCode },
-      { id: "ownerKey", label: "Owner key", value: custody.ownerKey },
+      {
+        id: "ownerKey",
+        label: "Editor (owner) key",
+        value: custody.ownerKey,
+        note: "Keep private — full edit, sharing, and delete access.",
+      },
       ...(custody.viewerKey
-        ? [{ id: "viewerKey", label: "Viewer key", value: custody.viewerKey }]
+        ? [{
+          id: "viewerKey",
+          label: "Viewer key",
+          value: custody.viewerKey,
+          inviteUrl: viewerInviteUrl,
+        }]
+        : []),
+      ...(isPublicViewer && viewerInviteUrl
+        ? [{
+          id: "publicViewerInvite",
+          label: "Public viewer invite link",
+          value: viewerInviteUrl,
+          note: "Anyone with the 6-character room code or this link can view this universe read-only.",
+          copyLabel: "Copy invite link",
+        }]
         : []),
       ...(custody.recovery?.kind === "code" && custody.recovery.code
         ? [{ id: "recoveryCode", label: "Recovery code", value: custody.recovery.code }]
@@ -166,26 +209,49 @@ export function CustodyModal({
       >
         {secretRows.map((row) => {
           const isCopied = copiedId === row.id;
+          const isInviteCopied = copiedId === `${row.id}-invite`;
+          const copyButtonText = row.copyLabel || "Copy";
           return (
             <div key={row.id} className="secret-box">
               <div className="field-label" style={{ marginBottom: 0 }}>
                 <span>{row.label}</span>
               </div>
-              <div className="secret-box-row">
+              <div className="secret-box-row" style={{ flexWrap: "wrap" }}>
                 <code className="secret-value">{row.value}</code>
-                <Button
-                  size="sm"
-                  onClick={() => handleCopy(row.id, row.value)}
-                  aria-label={isCopied ? `${row.label} copied` : `Copy ${row.label}`}
-                >
-                  {isCopied ? (
-                    <Check size={13} strokeWidth={1.5} aria-hidden="true" />
-                  ) : (
-                    <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
-                  )}
-                  {isCopied ? "Copied" : "Copy"}
-                </Button>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                  <Button
+                    size="sm"
+                    onClick={() => handleCopy(row.id, row.value)}
+                    aria-label={isCopied ? `${row.label} copied` : `${copyButtonText} for ${row.label}`}
+                  >
+                    {isCopied ? (
+                      <Check size={13} strokeWidth={1.5} aria-hidden="true" />
+                    ) : (
+                      <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
+                    )}
+                    {isCopied ? "Copied" : copyButtonText}
+                  </Button>
+                  {row.inviteUrl ? (
+                    <Button
+                      size="sm"
+                      onClick={() => handleCopy(`${row.id}-invite`, row.inviteUrl)}
+                      aria-label={isInviteCopied ? "Viewer invite link copied" : "Copy invite link"}
+                    >
+                      {isInviteCopied ? (
+                        <Check size={13} strokeWidth={1.5} aria-hidden="true" />
+                      ) : (
+                        <Link2 size={13} strokeWidth={1.5} aria-hidden="true" />
+                      )}
+                      {isInviteCopied ? "Copied" : "Copy invite link"}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
+              {row.note ? (
+                <p style={{ margin: 0, fontSize: "11.5px", lineHeight: 1.45, color: "var(--ink-muted)" }}>
+                  {row.note}
+                </p>
+              ) : null}
             </div>
           );
         })}

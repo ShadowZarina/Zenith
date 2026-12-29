@@ -13,6 +13,7 @@ function toCustodyPayload(result, isRecovery) {
   return {
     universeName: result.universe.name,
     roomCode: result.universe.roomCode,
+    viewerAccess: result.universe.viewerAccess ?? "key",
     ownerKey: result.credentials.ownerKey,
     viewerKey: result.credentials.viewerKey,
     recovery: result.credentials.recovery,
@@ -28,6 +29,7 @@ export function EntryScreen({
   labOpen = false,
   onExploreSandbox,
   onJoin,
+  joining = false,
   onCreateUniverse,
   onRecoverAccess,
   onCreateSuccess,
@@ -35,6 +37,9 @@ export function EntryScreen({
   onAcknowledgeCustody,
   resumableSession = null,
   onResumeSession,
+  onCheckSession,
+  pendingInvite = null,
+  onClearInvite,
   createOpen: controlledCreateOpen,
   onCreateOpenChange,
   recoverOpen: controlledRecoverOpen,
@@ -42,6 +47,9 @@ export function EntryScreen({
   sampleCredentials = null,
   portalContainer,
   backendState = "ready",
+  bootError = null,
+  bootRetrying = false,
+  onRetryBoot,
 }) {
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
   const [internalRecoverOpen, setInternalRecoverOpen] = useState(false);
@@ -116,26 +124,6 @@ export function EntryScreen({
       </div>
 
       <div className="entry-content">
-        <div className="entry-medallion-wrap">
-          <div className="medallion" data-sprite-slot="medallion" aria-hidden="true">
-            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-              <circle cx="18" cy="18" r="14" stroke="#9ac0ec" strokeOpacity="0.36" strokeWidth="0.9" />
-              <path d="M18 4l9.5 14L18 32 8.5 18Z" stroke="#c96b7c" strokeOpacity="0.5" strokeWidth="0.9" />
-              <circle cx="18" cy="18" r="4.6" stroke="#7cc0b5" strokeOpacity="0.55" strokeWidth="1" />
-              <circle cx="18" cy="18" r="2.2" fill="#cfc4f0" />
-              <circle cx="18" cy="18" r="0.9" fill="#f5f6fc" />
-              <path
-                d="M18 2v4M18 30v4M2 18h4M30 18h4"
-                stroke="#b9b0e4"
-                strokeOpacity="0.7"
-                strokeWidth="1.1"
-                strokeLinecap="round"
-              />
-            </svg>
-          </div>
-          <span className="masthead-rule">Room-key chart · No accounts</span>
-        </div>
-
         <div style={{ display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" }}>
           <h1 className="entry-title">
             <span className="entry-guillemet" aria-hidden="true">«</span>
@@ -147,27 +135,66 @@ export function EntryScreen({
           </p>
         </div>
 
+        {bootError ? (
+          <div
+            role="alert"
+            className="entry-error"
+            style={{
+              width: "100%",
+              maxWidth: "420px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0, flex: "1 1 200px" }}>
+              <span>{bootError.message || "Could not check your current session with the live API."}</span>
+              {bootError.code ? (
+                <span className="mono" style={{ fontSize: "10.5px", opacity: 0.8 }}>
+                  {bootError.code}
+                </span>
+              ) : null}
+            </div>
+            {onRetryBoot ? (
+              <Button
+                size="sm"
+                onClick={onRetryBoot}
+                disabled={bootRetrying}
+                aria-busy={bootRetrying || undefined}
+              >
+                {bootRetrying ? "Checking…" : "Retry"}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
         <JoinCard
           onJoin={onJoin}
+          onCheckSession={onCheckSession}
+          disabled={bootRetrying || joining}
           sampleCredentials={sampleCredentials}
+          pendingInvite={pendingInvite}
+          onClearInvite={onClearInvite}
         />
 
         {resumableSession?.universe?.name && onResumeSession ? (
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <Button variant="ghost" onClick={onResumeSession}>
-              {`Resume "${resumableSession.universe.name}" (${resumableSession.role})`}
+            <Button variant="ghost" disabled={joining || bootRetrying} onClick={onResumeSession}>
+              {`Resume "${resumableSession.universe.name}" (${resumableSession.role === "owner" ? "Editor (owner)" : "Viewer"})`}
             </Button>
           </div>
         ) : null}
 
         <div className="entry-actions-row">
-          <Button variant="ghost" onClick={onExploreSandbox}>
+          <Button variant="ghost" disabled={joining} onClick={onExploreSandbox}>
             Explore Sandbox
           </Button>
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button disabled={joining || bootRetrying} onClick={() => setCreateOpen(true)}>
             Create Universe
           </Button>
-          <Button variant="ghost" onClick={() => setRecoverOpen(true)}>
+          <Button variant="ghost" disabled={joining || bootRetrying} onClick={() => setRecoverOpen(true)}>
             Recover Access
           </Button>
         </div>
@@ -177,6 +204,7 @@ export function EntryScreen({
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreateUniverse={handleCreateUniverse}
+          onCheckSession={onCheckSession}
         portalContainer={portalContainer}
       />
 
@@ -184,6 +212,7 @@ export function EntryScreen({
         open={recoverOpen}
         onOpenChange={setRecoverOpen}
         onRecoverAccess={handleRecoverAccess}
+          onCheckSession={onCheckSession}
         portalContainer={portalContainer}
       />
 

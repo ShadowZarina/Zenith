@@ -38,6 +38,7 @@ export function CreateUniverseDialog({
   open,
   onOpenChange,
   onCreateUniverse,
+  onCheckSession,
   portalContainer,
 }) {
   const idPrefix = useId();
@@ -45,6 +46,7 @@ export function CreateUniverseDialog({
   const nameId = `${idPrefix}-name`;
   const nameHintId = `${idPrefix}-name-hint`;
   const modeLabelId = `${idPrefix}-mode-label`;
+  const viewerAccessLabelId = `${idPrefix}-viewer-access-label`;
   const passwordId = `${idPrefix}-password`;
   const passwordHintId = `${idPrefix}-password-hint`;
   const confirmId = `${idPrefix}-confirm`;
@@ -54,6 +56,7 @@ export function CreateUniverseDialog({
 
   const [attemptId, setAttemptId] = useState(() => createAttemptId());
   const [name, setName] = useState("");
+  const [viewerAccess, setViewerAccess] = useState("key");
   const [recoveryKind, setRecoveryKind] = useState("code");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -64,20 +67,22 @@ export function CreateUniverseDialog({
   const [uncertain, setUncertain] = useState(false);
 
   useEffect(() => {
-    if (open && !prevOpenRef.current) {
-      setAttemptId(createAttemptId());
-      setName("");
-      setRecoveryKind("code");
+    if (!open) {
       setPassword("");
       setConfirmPassword("");
       setRevealPassword(false);
       setRevealConfirm(false);
+    }
+    if (open && !prevOpenRef.current && !uncertain) {
+      setAttemptId(createAttemptId());
+      setName("");
+      setViewerAccess("key");
+      setRecoveryKind("code");
       setSubmitting(false);
       setError("");
-      setUncertain(false);
     }
     prevOpenRef.current = open;
-  }, [open]);
+  }, [open, uncertain]);
 
   function startNewAttempt() {
     setAttemptId(createAttemptId());
@@ -121,14 +126,14 @@ export function CreateUniverseDialog({
         creationAttemptId: attemptId,
         name: trimmedName,
         recovery,
+        viewerAccess,
       });
     } catch (err) {
       if (err instanceof ApiClientError && err.uncertain) {
         setUncertain(true);
-        setError(
-          err.message
-          || "The response was lost after submitting. Your universe may already exist — do not start a new attempt automatically.",
-        );
+        setError("Your universe may already exist. Check your current session before creating another universe.");
+      } else if (uncertain && err?.status === 409) {
+        setError("This attempt may already have created a universe. Check your session. Issued keys cannot be shown again.");
       } else {
         setError(formatCreateError(err));
       }
@@ -143,11 +148,18 @@ export function CreateUniverseDialog({
     && (password.length < LIMITS.PASSWORD_MIN_LENGTH || password.length > LIMITS.PASSWORD_MAX_LENGTH);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(nextOpen, details) => {
+      if (!nextOpen && submitting) {
+        details?.cancel?.();
+        return;
+      }
+      onOpenChange?.(nextOpen);
+    }}>
       <DialogPopup
         title="Create a universe"
-        description="No account needed. Your room code, owner key, viewer key, and recovery details appear once on the next step."
+        description="No account needed. Your room code, Editor (owner) key, viewer access details, and recovery info appear once on the next step."
         container={portalContainer}
+        showClose={!submitting}
         footer={(
           <>
             <Button
@@ -155,16 +167,20 @@ export function CreateUniverseDialog({
               disabled={submitting}
               onClick={() => onOpenChange?.(false)}
             >
-              Cancel
+              {uncertain ? "Close" : "Cancel"}
             </Button>
             {uncertain ? (
-              <Button
-                variant="default"
-                disabled={submitting}
-                onClick={startNewAttempt}
-              >
-                Start a new attempt
-              </Button>
+              <>
+                <Button disabled={submitting} onClick={() => {
+                  onOpenChange?.(false);
+                  onCheckSession?.();
+                }}>
+                  Check current session
+                </Button>
+                <Button variant="default" disabled={submitting} onClick={startNewAttempt}>
+                  Start a new attempt
+                </Button>
+              </>
             ) : null}
             <Button
               type="submit"
@@ -195,7 +211,7 @@ export function CreateUniverseDialog({
               className="input"
               type="text"
               autoComplete="off"
-              disabled={submitting}
+              disabled={submitting || uncertain}
               placeholder="e.g. Autumn study atlas"
               value={name}
               onChange={(event) => {
@@ -208,13 +224,48 @@ export function CreateUniverseDialog({
 
           <div>
             <div className="field-label">
+              <span id={viewerAccessLabelId}>Viewer access</span>
+            </div>
+            <div className="segmented" role="group" aria-labelledby={viewerAccessLabelId}>
+              <button
+                type="button"
+                aria-pressed={viewerAccess === "key"}
+                disabled={submitting || uncertain}
+                onClick={() => {
+                  setViewerAccess("key");
+                  if (error && !uncertain) setError("");
+                }}
+              >
+                Key required
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewerAccess === "public"}
+                disabled={submitting || uncertain}
+                onClick={() => {
+                  setViewerAccess("public");
+                  if (error && !uncertain) setError("");
+                }}
+              >
+                Public read-only
+              </button>
+            </div>
+            {viewerAccess === "public" ? (
+              <p className="inline-hint" style={{ margin: "6px 0 0", lineHeight: 1.5, color: "var(--ink-muted)" }}>
+                Anyone with the 6-character room code can view this universe read-only (no key required).
+              </p>
+            ) : null}
+          </div>
+
+          <div>
+            <div className="field-label">
               <span id={modeLabelId}>Recovery method</span>
             </div>
             <div className="segmented" role="group" aria-labelledby={modeLabelId}>
               <button
                 type="button"
                 aria-pressed={recoveryKind === "code"}
-                disabled={submitting}
+                disabled={submitting || uncertain}
                 onClick={() => {
                   setRecoveryKind("code");
                   if (error && !uncertain) setError("");
@@ -225,7 +276,7 @@ export function CreateUniverseDialog({
               <button
                 type="button"
                 aria-pressed={recoveryKind === "password"}
-                disabled={submitting}
+                disabled={submitting || uncertain}
                 onClick={() => {
                   setRecoveryKind("password");
                   if (error && !uncertain) setError("");
@@ -348,7 +399,7 @@ export function CreateUniverseDialog({
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span>{error}</span>
                 <span style={{ color: "var(--ink-secondary)" }}>
-                  Retrying keeps the same attempt ID so a duplicate room is not silently created. Choose &ldquo;Start a new attempt&rdquo; only if you want a separate universe.
+                  Retrying uses the same attempt ID. If creation succeeded, the keys cannot be shown again. Start a new attempt only if you want a separate universe.
                 </span>
                 <span className="mono" style={{ fontSize: "10.5px", color: "var(--ink-muted)" }}>
                   Attempt ID: {attemptId}

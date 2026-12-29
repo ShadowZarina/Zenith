@@ -5,8 +5,8 @@ import {
   ApiClientError,
   LIMITS,
   createSeedUniverseRecord,
-  createZenithApi,
 } from "../../api/index.js";
+import { createMockBackend } from "../../api/mock-store.js";
 import {
   RecoverAccessDialog,
   buildRecoverSubmission,
@@ -14,8 +14,8 @@ import {
   resolveRecoverFailure,
 } from "./RecoverAccessDialog.jsx";
 
-const VALID_SEGMENTS = ["4f9a", "2c11", "b807"];
-const SAMPLE_RECOVERY_CODE = "bW9jay1yZWNvdmVyeS1jb2RlLTAwMDAwMDAwMDAwMDM";
+const VALID_SEGMENTS = ["k4m", "9pt"];
+const SAMPLE_RECOVERY_CODE = "bW9jay1yZWNvdmVyeS0wMA";
 
 describe("RecoverAccessDialog module and SSR safety", () => {
   test("renders closed and open states cleanly in headless environment without DOM crashes", () => {
@@ -40,12 +40,14 @@ describe("RecoverAccessDialog module and SSR safety", () => {
     ).not.toThrow();
   });
 
-  test("normalizes 3x4 room code segments and builds a valid recoverAccess payload without ReferenceError", async () => {
+  test("normalizes 2x3 room code segments and builds a valid recoverAccess payload without ReferenceError", async () => {
     const seed = createSeedUniverseRecord();
-    const api = createZenithApi({ seed });
+    const mock = createMockBackend({ seed });
+    const seedCode = seed.universe.roomCode;
+    const seedSegments = [seedCode.slice(0, 3).toLowerCase(), seedCode.slice(3, 6).toLowerCase()];
 
     const submission = buildRecoverSubmission({
-      segments: VALID_SEGMENTS,
+      segments: seedSegments,
       currentKind: "code",
       currentSecret: seed.credentials.recovery.value,
       newKind: "code",
@@ -54,78 +56,78 @@ describe("RecoverAccessDialog module and SSR safety", () => {
     expect(submission).toEqual({
       ok: true,
       payload: {
-        roomCode: "4F9A2C11B807",
-        recovery: { kind: "code", code: SAMPLE_RECOVERY_CODE },
+        roomCode: seedCode,
+        recovery: { kind: "code", code: seed.credentials.recovery.value },
         newRecovery: { kind: "code" },
       },
     });
 
-    const recovered = await api.access.recoverAccess(submission.payload);
+    const recovered = await mock.recoverAccess(submission.payload);
     expect(recovered.role).toBe("owner");
-    expect(recovered.universe.roomCode).toBe("4F9A2C11B807");
+    expect(recovered.universe.roomCode).toBe(seedCode);
     expect(recovered.credentials.recovery.kind).toBe("code");
   });
 });
 
 describe("buildRecoverSubmission validation", () => {
-  test("rejects empty, incomplete, non-hex, or oversized room code segments", () => {
+  test("rejects empty, incomplete, ambiguous, or oversized room code segments", () => {
     expect(
       buildRecoverSubmission({
-        segments: ["", "", ""],
+        segments: ["", ""],
         currentKind: "code",
         currentSecret: SAMPLE_RECOVERY_CODE,
       }),
     ).toEqual({
       ok: false,
-      error: "Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).",
+      error: "Enter all 6 characters of your room code (XXX-XXX).",
       focusSegmentIndex: 0,
     });
 
     expect(
       buildRecoverSubmission({
-        segments: ["4F9A", "2C", "B807"],
+        segments: ["K4M", "9P"],
         currentKind: "code",
         currentSecret: SAMPLE_RECOVERY_CODE,
       }),
     ).toEqual({
       ok: false,
-      error: "Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).",
+      error: "Enter all 6 characters of your room code (XXX-XXX).",
       focusSegmentIndex: 1,
     });
 
     expect(
       buildRecoverSubmission({
-        segments: ["4F9A", "2C11", "B80"],
+        segments: ["K4", "9PT"],
         currentKind: "code",
         currentSecret: SAMPLE_RECOVERY_CODE,
       }),
     ).toEqual({
       ok: false,
-      error: "Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).",
-      focusSegmentIndex: 2,
+      error: "Enter all 6 characters of your room code (XXX-XXX).",
+      focusSegmentIndex: 0,
     });
 
     expect(
       buildRecoverSubmission({
-        segments: ["4F9A", "ZZZZ", "B807"],
+        segments: ["K4M", "0OI"],
         currentKind: "code",
         currentSecret: SAMPLE_RECOVERY_CODE,
       }),
     ).toEqual({
       ok: false,
-      error: "Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).",
+      error: "Enter all 6 characters of your room code (XXX-XXX).",
       focusSegmentIndex: 1,
     });
 
     expect(
       buildRecoverSubmission({
-        segments: ["4F9A2", "2C11", "B807"],
+        segments: ["K4M9", "9PT"],
         currentKind: "code",
         currentSecret: SAMPLE_RECOVERY_CODE,
       }),
     ).toEqual({
       ok: false,
-      error: "Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).",
+      error: "Enter all 6 characters of your room code (XXX-XXX).",
       focusSegmentIndex: 0,
     });
   });
@@ -210,7 +212,7 @@ describe("buildRecoverSubmission validation", () => {
     ).toEqual({
       ok: true,
       payload: {
-        roomCode: "4F9A2C11B807",
+        roomCode: "K4M9PT",
         recovery: { kind: "code", code: SAMPLE_RECOVERY_CODE },
         newRecovery: { kind: "password", password: minExactWithSpaces },
       },
@@ -229,7 +231,7 @@ describe("buildRecoverSubmission validation", () => {
     ).toEqual({
       ok: true,
       payload: {
-        roomCode: "4F9A2C11B807",
+        roomCode: "K4M9PT",
         recovery: { kind: "password", password: "current-recovery-pass" },
         newRecovery: { kind: "password", password: maxExact },
       },
@@ -278,7 +280,7 @@ describe("buildRecoverSubmission validation", () => {
     ).toEqual({
       ok: true,
       payload: {
-        roomCode: "4F9A2C11B807",
+        roomCode: "K4M9PT",
         recovery: { kind: "password", password: "current-secret-12" },
         newRecovery: { kind: "code" },
       },
@@ -355,6 +357,10 @@ describe("formatRecoverError and resolveRecoverFailure", () => {
   });
 
   test("identifies uncertain ApiClientError failures for lost-response recovery guardrails", async () => {
+    expect(resolveRecoverFailure(new ApiClientError({
+      status: 503, code: "DATABASE_UNAVAILABLE", message: "Database unavailable.", uncertain: true,
+    }))).toEqual({ uncertain: true, error: "Database unavailable." });
+
     const lostWithMessage = new ApiClientError({
       status: 0,
       code: "NETWORK_LOST",
@@ -389,19 +395,20 @@ describe("formatRecoverError and resolveRecoverFailure", () => {
 
     // End-to-end check with mock backend in simulated lost-response mode.
     const seed = createSeedUniverseRecord();
-    const api = createZenithApi({
+    const mock = createMockBackend({
       seed,
       getLabConfig: () => ({ backendState: "lost", healthMode: "simulated" }),
     });
+    const seedCode = seed.universe.roomCode;
     const submission = buildRecoverSubmission({
-      segments: VALID_SEGMENTS,
+      segments: [seedCode.slice(0, 3).toLowerCase(), seedCode.slice(3, 6).toLowerCase()],
       currentKind: "code",
       currentSecret: seed.credentials.recovery.value,
       newKind: "code",
     });
     let caught = null;
     try {
-      await api.access.recoverAccess(submission.payload);
+      await mock.recoverAccess(submission.payload);
     } catch (err) {
       caught = err;
     }

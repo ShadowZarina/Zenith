@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import {
   ApiClientError,
   buildSavePayload,
   createSeedUniverseRecord,
   createZenithApi,
 } from "../api/index.js";
-import { ToastViewport, useToastManager } from "../components/ui/index.js";
-import { CustodyModal, EntryScreen } from "../features/access/index.js";
+import { Button, ToastViewport, useToastManager } from "../components/ui/index.js";
+import { CustodyModal, EntryScreen, ViewerJoinDialog } from "../features/access/index.js";
 import { CanvasPrototype } from "../features/canvas-prototype/CanvasPrototype.jsx";
 import { CosmosStage } from "../features/cosmos/index.js";
 import {
@@ -21,8 +22,9 @@ import {
   WayfinderRail,
 } from "../features/workspace/index.js";
 import {
+  clearWindowHash,
+  parseInviteHash,
   parseNavigationHash,
-  subscribeNavigationHash,
   syncWindowHash,
 } from "./hash-sync.js";
 import { entryNavigation, getNavigationContext } from "./navigation.js";
@@ -31,6 +33,7 @@ import {
   createWorkspaceState,
   getActiveGraph,
   getStarColor,
+  getSystemCounts,
   workspaceReducer,
 } from "./session-state.js";
 
@@ -82,6 +85,7 @@ function toCustodyPayload(result, isRecovery) {
   return {
     universeName: result.universe.name,
     roomCode: result.universe.roomCode,
+    viewerAccess: result.universe.viewerAccess ?? "key",
     ownerKey: result.credentials.ownerKey,
     viewerKey: result.credentials.viewerKey,
     recovery: result.credentials.recovery,
@@ -89,7 +93,44 @@ function toCustodyPayload(result, isRecovery) {
   };
 }
 
-function buildSystemMetricsMaps(galaxies, systems, graphs, revisions) {
+export function resolveActiveNotice(runtimeNotice, activeSystemId) {
+  if (!runtimeNotice) return null;
+  if (runtimeNotice.session) return runtimeNotice.session;
+  if (!activeSystemId) return null;
+  return runtimeNotice.bySystem?.[activeSystemId] ?? null;
+}
+
+export async function readViewerAccess(access, universeId) {
+  const current = await access.getCurrentSession();
+  if (current?.role !== "owner" || current.universe?.id !== universeId) {
+    throw new ApiClientError({ status: 401, code: "UNAUTHORIZED", message: "Your owner session has changed." });
+  }
+  const { viewerAccess } = current.universe;
+  if (!["key", "public", "off"].includes(viewerAccess)) {
+    throw new ApiClientError({ code: "INTERNAL_ERROR", message: "The server did not confirm viewer access." });
+  }
+  return { viewerAccess };
+}
+
+export async function requestJoin(access, input, confirmedOwnerId, isCurrent) {
+  if (input.role === "viewer") {
+    const current = await access.getCurrentSession();
+    if (!isCurrent()) return null;
+    if (current?.role === "owner" && current.universe.id !== confirmedOwnerId) {
+      return { ownerSession: current };
+    }
+  }
+  return { session: await access.joinSession(input) };
+}
+
+export function buildSystemMetricsMaps(
+  galaxies,
+  systems,
+  graphs,
+  revisions,
+  systemMeta = {},
+  systemLoadState,
+) {
   const starCountsBySystem = {};
   const linkCountsBySystem = {};
   const revisionsBySystem = {};
@@ -100,11 +141,13 @@ function buildSystemMetricsMaps(galaxies, systems, graphs, revisions) {
     starCountsByGalaxy[galaxy.id] = 0;
     systemCountsByGalaxy[galaxy.id] = 0;
   }
+  const countsState = systemLoadState === undefined
+    ? { graphs, systemMeta }
+    : { graphs, systemMeta, systemLoadState };
   for (const system of systems) {
-    const graph = graphs[system.id] ?? { stars: [], connections: [] };
-    const starCount = graph.stars.length;
+    const { starCount, connectionCount } = getSystemCounts(countsState, system.id);
     starCountsBySystem[system.id] = starCount;
-    linkCountsBySystem[system.id] = graph.connections.length;
+    linkCountsBySystem[system.id] = connectionCount;
     revisionsBySystem[system.id] = revisions[system.id] ?? 0;
     starCountsByGalaxy[system.galaxyId] = (starCountsByGalaxy[system.galaxyId] ?? 0) + starCount;
     systemCountsByGalaxy[system.galaxyId] = (systemCountsByGalaxy[system.galaxyId] ?? 0) + 1;
@@ -118,21 +161,14 @@ function buildSystemMetricsMaps(galaxies, systems, graphs, revisions) {
   };
 }
 
-function buildUniversePayloadFromSnapshots(universeResult, api) {
-  const graphs = {};
-  const revisions = {};
-  return Promise.all(
-    (universeResult.systems ?? []).map(async (system) => {
-      try {
-        const snapshot = await api.graph.getSystemSnapshot(system.id);
-        graphs[system.id] = snapshot.graph;
-        revisions[system.id] = snapshot.revision;
-      } catch {
-        graphs[system.id] = { stars: [], connections: [] };
-        revisions[system.id] = 0;
-      }
-    }),
-  ).then(() => ({ graphs, revisions }));
+function createBootErrorPayload(error, fallbackMessage) {
+  const payload = {
+    message: error?.message || fallbackMessage,
+  };
+  if (error?.code) {
+    payload.code = error.code;
+  }
+  return payload;
 }
 
 function cloneSafe(value) {
@@ -161,7 +197,6 @@ export function App() {
   const apiRef = useRef(null);
   if (!apiRef.current) {
     apiRef.current = createZenithApi({
-      seed: seedRef.current,
       getLabConfig: () => labConfigRef.current,
     });
   }
@@ -171,8 +206,16 @@ export function App() {
   const stateRef = useRef(state);
   stateRef.current = state;
   const initialHashRef = useRef(typeof window !== "undefined" ? window.location.hash : "");
+  const initialInviteRef = useRef(null);
   const [sessionBootDone, setSessionBootDone] = useState(false);
+  const [bootError, setBootError] = useState(null);
+  const [bootRetrying, setBootRetrying] = useState(false);
   const [resumableSession, setResumableSession] = useState(null);
+  const [pendingInvite, setPendingInvite] = useState(null);
+  const [viewerSwitch, setViewerSwitch] = useState(null);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState("");
+  const [viewerAccessOverride, setViewerAccessOverride] = useState(null);
 
   const shellRef = useRef(null);
   const [mobilePreview, setMobilePreview] = useState(false);
@@ -210,8 +253,9 @@ export function App() {
   const [conflictBusy, setConflictBusy] = useState(false);
   const [saveInFlight, setSaveInFlight] = useState(false);
   const [saveTick, setSaveTick] = useState(0);
-  const [runtimeNotice, setRuntimeNotice] = useState(null);
+  const [runtimeNotice, setRuntimeNotice] = useState({ session: null, bySystem: {} });
   const mountedRef = useRef(true);
+  const bootSeqRef = useRef(0);
   const sessionGenRef = useRef(0);
   const sessionExpiredRef = useRef(false);
   const saveSeqRef = useRef(0);
@@ -219,6 +263,43 @@ export function App() {
   const queuedSaveSystemsRef = useRef(new Set());
   const inFlightSystemsRef = useRef(new Map());
   const pendingSavesRef = useRef(new Map());
+  const systemLoadSeqRef = useRef(new Map());
+  const inFlightLoadSystemsRef = useRef(new Map());
+
+  const setSessionNotice = useCallback((notice) => {
+    setRuntimeNotice((prev) => ({
+      session: notice,
+      bySystem: prev?.bySystem ?? {},
+    }));
+  }, []);
+
+  const setSystemNotice = useCallback((systemId, notice) => {
+    if (!systemId) return;
+    setRuntimeNotice((prev) => ({
+      session: prev?.session ?? null,
+      bySystem: {
+        ...(prev?.bySystem ?? {}),
+        [systemId]: notice,
+      },
+    }));
+  }, []);
+
+  const clearSystemNotice = useCallback((systemId) => {
+    if (!systemId) return;
+    setRuntimeNotice((prev) => {
+      if (!prev?.bySystem || !(systemId in prev.bySystem)) return prev;
+      const nextBySystem = { ...prev.bySystem };
+      delete nextBySystem[systemId];
+      return {
+        session: prev.session ?? null,
+        bySystem: nextBySystem,
+      };
+    });
+  }, []);
+
+  const clearAllNotices = useCallback(() => {
+    setRuntimeNotice({ session: null, bySystem: {} });
+  }, []);
 
   const cancelSystemSave = useCallback((systemId) => {
     const timer = saveTimersRef.current.get(systemId);
@@ -244,10 +325,18 @@ export function App() {
     sessionExpiredRef.current = false;
     clearSaveTimersAndQueues();
     inFlightSystemsRef.current.clear();
+    systemLoadSeqRef.current.clear();
+    inFlightLoadSystemsRef.current.clear();
     if (mountedRef.current) {
       setSaveInFlight(false);
     }
   }, [clearSaveTimersAndQueues]);
+
+  const isSystemLoadedForMutation = useCallback((systemId) => {
+    if (!systemId) return false;
+    if (stateRef.current.mode === "sandbox") return true;
+    return stateRef.current.systemLoadState?.[systemId] === "loaded";
+  }, []);
 
   const hierarchy = useMemo(() => buildHierarchyFromState(state), [
     state.universe,
@@ -259,6 +348,11 @@ export function App() {
     state.navigation,
   ]);
   const { universe, galaxies, galaxy: activeGalaxy, systems: activeGalaxySystems, system: activeSystem } = navContext;
+  const effectiveViewerAccess = viewerAccessOverride ?? universe?.viewerAccess ?? "key";
+  const sharingUniverse = useMemo(
+    () => (universe ? { ...universe, viewerAccess: effectiveViewerAccess } : null),
+    [effectiveViewerAccess, universe],
+  );
   const isEntry = !universe;
   const canvasLevel = activeSystem ? "system" : activeGalaxy ? "galaxy" : "universe";
   const activeRevision = activeSystem ? (state.revisions[activeSystem.id] ?? 0) : 0;
@@ -273,6 +367,17 @@ export function App() {
   const notify = useCallback((description, type = "default", title = undefined) => {
     toastManager.add({ type, title, description });
   }, [toastManager]);
+
+  const triggerSessionExpiredIfUnauthorized = useCallback((error) => {
+    const isUnauthorized = error instanceof ApiClientError
+      && (error.status === 401 || error.code === "UNAUTHORIZED");
+    if (!isUnauthorized) return false;
+    sessionExpiredRef.current = true;
+    clearSaveTimersAndQueues();
+    setSessionNotice({ backendState: "error", errorCode: "401" });
+    notify("Session expired (401). Your local draft is preserved — return to Entry to sign back in.", "error");
+    return true;
+  }, [clearSaveTimersAndQueues, notify, setSessionNotice]);
 
   // Keep viewport breakpoint, preview classes, and debug outlines synced.
   useEffect(() => {
@@ -300,7 +405,14 @@ export function App() {
     return () => document.body.classList.remove("show-sprite-slots");
   }, [showSpriteSlots]);
 
-  const wipeToEntryWorkspace = useCallback(({ keepResumableSession = false } = {}) => {
+  const clearPendingInvite = useCallback(() => {
+    initialInviteRef.current = null;
+    setPendingInvite(null);
+    setViewerSwitch(null);
+    setJoinError("");
+  }, []);
+
+  const wipeToEntryWorkspace = useCallback(({ keepResumableSession = false, keepPendingInvite = false } = {}) => {
     const current = stateRef.current;
     if (keepResumableSession && current.mode !== "sandbox" && current.universe?.id) {
       setResumableSession({
@@ -308,6 +420,7 @@ export function App() {
           id: current.universe.id,
           name: current.universe.name,
           roomCode: current.universe.roomCode,
+          viewerAccess: current.universe.viewerAccess ?? "key",
         },
         role: current.mode,
         permissions: current.permissions,
@@ -315,11 +428,19 @@ export function App() {
     } else {
       setResumableSession(null);
     }
+    if (!keepPendingInvite) {
+      clearPendingInvite();
+    }
+    setJoining(false);
+    setViewerAccessOverride(null);
+    bootSeqRef.current += 1;
     resetSaveState();
+    setBootError(null);
+    setBootRetrying(false);
     setConflictState(null);
     setConflictOpen(false);
     setConflictBusy(false);
-    setRuntimeNotice(null);
+    clearAllNotices();
     setSelection({ type: null, id: null });
     setPendingCustody(null);
     setPendingEntryResult(null);
@@ -328,13 +449,13 @@ export function App() {
     setLabOpen(false);
     setCreateDialog({ open: false, kind: "star" });
     dispatch({ type: "reset-workspace", seedRecord: createSeedUniverseRecord() });
-  }, [resetSaveState]);
+  }, [clearAllNotices, clearPendingInvite, resetSaveState]);
 
   // Sync URL hash (#/u/...) through navigation.js without modifying navigation.js.
   useEffect(() => {
-    if (!sessionBootDone) return;
+    if (!sessionBootDone || bootError) return;
     syncWindowHash(state.navigation);
-  }, [sessionBootDone, state.navigation]);
+  }, [bootError, sessionBootDone, state.navigation]);
 
   const clearWarpTimers = useCallback(() => {
     if (warpLeaveTimerRef.current) {
@@ -383,14 +504,32 @@ export function App() {
   }, [clearWarpTimers]);
 
   useEffect(() => {
-    return subscribeNavigationHash(hierarchy, (nextNavigation) => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+    function handleHashChange() {
+      const invite = parseInviteHash(window.location.hash);
+      if (invite) {
+        clearWindowHash();
+        initialHashRef.current = "";
+        initialInviteRef.current = invite;
+        setPendingInvite(invite);
+        setViewerSwitch(null);
+        setJoinError("");
+        clearWarpTimers();
+        setWarp({ phase: "idle", direction: null, origin: null });
+        // Leave the workspace and every scheduled save intact until the viewer confirms.
+        return;
+      }
+      const nextNavigation = parseNavigationHash(window.location.hash, hierarchy);
       const prevRank = LEVEL_RANK[stateRef.current.navigation.screen] ?? 0;
       const nextRank = LEVEL_RANK[nextNavigation.screen] ?? 0;
       if (nextNavigation.screen === "entry") {
         clearWarpTimers();
         setWarp({ phase: "idle", direction: null, origin: null });
         if (stateRef.current.navigation.screen === "entry") return;
-        wipeToEntryWorkspace({ keepResumableSession: stateRef.current.mode !== "sandbox" });
+        wipeToEntryWorkspace({
+          keepResumableSession: stateRef.current.mode !== "sandbox",
+          keepPendingInvite: Boolean(initialInviteRef.current),
+        });
         return;
       }
       if (nextRank !== prevRank) {
@@ -403,7 +542,11 @@ export function App() {
       if (nextNavigation.systemId) {
         dispatch({ type: "navigate", destination: { type: "open-system", id: nextNavigation.systemId } });
       }
-    });
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+    };
   }, [clearWarpTimers, hierarchy, triggerWarpEnter, wipeToEntryWorkspace]);
 
   // Real GET /api/health check (respects Lab preset when switched away from Live).
@@ -466,23 +609,27 @@ export function App() {
     setConnectRequest(null);
   }, [state.navigation.screen, state.navigation.galaxyId, state.navigation.systemId]);
 
-  const sampleCredentials = useMemo(() => {
-    const raw = seedRef.current;
-    if (!raw?.credentials) return null;
-    return {
-      roomCode: raw.universe.roomCode,
-      ownerKey: raw.credentials.ownerKey,
-      viewerKey: raw.credentials.viewerKey,
-    };
-  }, []);
-
   const scheduleSave = useCallback((systemId, delayMs = 0) => {
-    if (!systemId || stateRef.current.mode !== "owner" || sessionExpiredRef.current) return;
+    if (
+      !systemId
+      || stateRef.current.mode !== "owner"
+      || sessionExpiredRef.current
+      || !isSystemLoadedForMutation(systemId)
+    ) {
+      return;
+    }
     cancelSystemSave(systemId);
     if (delayMs > 0) {
       const timer = setTimeout(() => {
         saveTimersRef.current.delete(systemId);
-        if (!mountedRef.current || stateRef.current.mode !== "owner" || sessionExpiredRef.current) return;
+        if (
+          !mountedRef.current
+          || stateRef.current.mode !== "owner"
+          || sessionExpiredRef.current
+          || !isSystemLoadedForMutation(systemId)
+        ) {
+          return;
+        }
         queuedSaveSystemsRef.current.add(systemId);
         setSaveTick((n) => n + 1);
       }, delayMs);
@@ -491,15 +638,18 @@ export function App() {
       queuedSaveSystemsRef.current.add(systemId);
       setSaveTick((n) => n + 1);
     }
-  }, [cancelSystemSave]);
+  }, [cancelSystemSave, isSystemLoadedForMutation]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      bootSeqRef.current += 1;
       sessionGenRef.current += 1;
       clearSaveTimersAndQueues();
       inFlightSystemsRef.current.clear();
+      systemLoadSeqRef.current.clear();
+      inFlightLoadSystemsRef.current.clear();
     };
   }, [clearSaveTimersAndQueues]);
 
@@ -511,7 +661,14 @@ export function App() {
     overrideStarColors = null,
   ) => {
     const current = stateRef.current;
-    if (current.mode !== "owner" || !systemId || sessionExpiredRef.current) return null;
+    if (
+      current.mode !== "owner"
+      || !systemId
+      || sessionExpiredRef.current
+      || !isSystemLoadedForMutation(systemId)
+    ) {
+      return null;
+    }
     const graphToSave = overrideGraph ?? current.graphs[systemId];
     if (!graphToSave) return null;
 
@@ -547,25 +704,20 @@ export function App() {
         savedEditVersion,
       });
       setConflictState((prev) => (prev?.systemId === systemId ? null : prev));
-      setRuntimeNotice((prev) => (prev?.systemId === systemId ? null : prev));
+      clearSystemNotice(systemId);
       result = saved;
       shouldRetryPending = true;
     } catch (error) {
       if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
       if (error instanceof ApiClientError) {
-        const isAuthLoss = error.status === 401
-          || error.status === 403
-          || error.code === "UNAUTHORIZED"
-          || error.code === "FORBIDDEN";
-        if (isAuthLoss) {
+        const isUnauthorized = error.status === 401 || error.code === "UNAUTHORIZED";
+        const isForbidden = error.status === 403 || error.code === "FORBIDDEN";
+        if (isUnauthorized) {
+          triggerSessionExpiredIfUnauthorized(error);
+        } else if (isForbidden) {
           sessionExpiredRef.current = true;
           clearSaveTimersAndQueues();
-          if (error.status === 401 || error.code === "UNAUTHORIZED") {
-            setRuntimeNotice({ backendState: "error", errorCode: "401", systemId });
-            notify("Session expired (401). Your local draft is preserved — return to Entry to sign back in.", "error");
-          } else {
-            notify("Access denied (403). Autosave is paused and your local draft is preserved.", "error");
-          }
+          notify("Access denied (403). Autosave is paused and your local draft is preserved.", "error");
         } else if (error.code === "REVISION_CONFLICT") {
           cancelSystemSave(systemId);
           let serverGraph = null;
@@ -577,21 +729,16 @@ export function App() {
             currentRevision = latest.revision;
           } catch (snapError) {
             if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
+            if (triggerSessionExpiredIfUnauthorized(snapError)) {
+              return null;
+            }
             if (
               snapError instanceof ApiClientError
-              && (snapError.status === 401
-                || snapError.status === 403
-                || snapError.code === "UNAUTHORIZED"
-                || snapError.code === "FORBIDDEN")
+              && (snapError.status === 403 || snapError.code === "FORBIDDEN")
             ) {
               sessionExpiredRef.current = true;
               clearSaveTimersAndQueues();
-              if (snapError.status === 401 || snapError.code === "UNAUTHORIZED") {
-                setRuntimeNotice({ backendState: "error", errorCode: "401", systemId });
-                notify("Session expired (401). Your local draft is preserved — return to Entry to sign back in.", "error");
-              } else {
-                notify("Access denied (403). Autosave is paused and your local draft is preserved.", "error");
-              }
+              notify("Access denied (403). Autosave is paused and your local draft is preserved.", "error");
               return null;
             }
             // Leave serverGraph null so ConflictDialog knows the fetch failed.
@@ -607,19 +754,18 @@ export function App() {
             serverGraph,
             serverFetchFailed: serverGraph === null,
           });
-          setRuntimeNotice({ backendState: "conflict", systemId });
+          setSystemNotice(systemId, { backendState: "conflict" });
           notify("Revision conflict (409). Your draft is preserved.", "warn");
         } else if (error.code === "UNIVERSE_LIMIT" || error.code === "PAYLOAD_TOO_LARGE") {
           cancelSystemSave(systemId);
-          setRuntimeNotice({
+          setSystemNotice(systemId, {
             backendState: "limit",
             limitMode: error.status === 413 ? "413" : "409",
-            systemId,
           });
           notify(error.message || "Limit reached. Draft preserved.", "error");
         } else if (error.uncertain) {
           cancelSystemSave(systemId);
-          setRuntimeNotice({ backendState: "lost", systemId });
+          setSystemNotice(systemId, { backendState: "lost" });
           notify("Write response lost. Reconcile before retrying.", "warn");
         } else {
           const hadPending = pendingSavesRef.current.delete(systemId);
@@ -663,7 +809,17 @@ export function App() {
       setSaveTick((n) => n + 1);
     }
     return result;
-  }, [api, cancelSystemSave, clearSaveTimersAndQueues, notify, scheduleSave]);
+  }, [
+    api,
+    cancelSystemSave,
+    clearSaveTimersAndQueues,
+    clearSystemNotice,
+    isSystemLoadedForMutation,
+    notify,
+    scheduleSave,
+    setSystemNotice,
+    triggerSessionExpiredIfUnauthorized,
+  ]);
 
   // Run queued saves after React commits updated state into stateRef.
   useEffect(() => {
@@ -758,8 +914,13 @@ export function App() {
   }, [api, wipeToEntryWorkspace]);
 
   const handleExploreSandbox = useCallback(() => {
+    bootSeqRef.current += 1;
     resetSaveState();
+    setBootError(null);
+    setBootRetrying(false);
     setResumableSession(null);
+    clearPendingInvite();
+    setViewerAccessOverride(null);
     const freshSeed = createSeedUniverseRecord();
     dispatch({
       type: "load-universe",
@@ -780,23 +941,46 @@ export function App() {
     });
     setSelection({ type: "galaxy", id: freshSeed.galaxies[0]?.id ?? null });
     triggerWarpEnter("in");
-    setRuntimeNotice(null);
+    clearAllNotices();
     setSessionBootDone(true);
     notify("Entered local sandbox. Edits reset when you refresh.", "ok");
-  }, [notify, resetSaveState, triggerWarpEnter]);
+  }, [clearAllNotices, clearPendingInvite, notify, resetSaveState, triggerWarpEnter]);
 
   const loadAuthorizedUniverse = useCallback(async (
     sessionResult,
-    { starColors = null, grants = null, initialHash = "" } = {},
+    { starColors = null, grants = null, initialHash = "", expectedBootSeq = null, duringBoot = false } = {},
   ) => {
-    resetSaveState();
+    if (expectedBootSeq !== null && bootSeqRef.current !== expectedBootSeq) return false;
     const requestGen = sessionGenRef.current;
     const uni = await api.access.getUniverse(sessionResult.universe.id);
-    if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
-    const { graphs, revisions } = await buildUniversePayloadFromSnapshots(uni, api);
-    if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
-    const resolvedGrants = grants ?? (await api.access.getGrantsSummary?.()) ?? [];
-    if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
+    if (
+      !mountedRef.current
+      || requestGen !== sessionGenRef.current
+      || (expectedBootSeq !== null && bootSeqRef.current !== expectedBootSeq)
+    ) {
+      return false;
+    }
+
+    if (duringBoot && initialInviteRef.current) {
+      setResumableSession(sessionResult);
+      setSessionBootDone(true);
+      return false;
+    }
+    resetSaveState();
+    const systemMeta = {};
+    const systemLoadState = {};
+    const systemLoadErrors = {};
+    const revisions = {};
+    for (const sys of uni.systems ?? []) {
+      revisions[sys.id] = Number.isInteger(sys.revision) ? sys.revision : 0;
+      systemMeta[sys.id] = {
+        starCount: Number.isFinite(sys.starCount) ? sys.starCount : 0,
+        connectionCount: Number.isFinite(sys.connectionCount) ? sys.connectionCount : 0,
+      };
+      systemLoadState[sys.id] = "idle";
+      systemLoadErrors[sys.id] = null;
+    }
+
     const nextHierarchy = {
       universe: uni.universe,
       galaxies: uni.galaxies,
@@ -815,16 +999,22 @@ export function App() {
       }
     }
     setResumableSession(null);
+    setViewerAccessOverride(null);
+    setBootError(null);
+    setBootRetrying(false);
     dispatch({
       type: "load-universe",
-      mode: sessionResult.role,
+      mode: uni.role,
       universe: uni.universe,
       galaxies: uni.galaxies,
       systems: uni.systems,
-      graphs,
+      graphs: {},
       revisions,
+      systemMeta,
+      systemLoadState,
+      systemLoadErrors,
       starColors: starColors ?? {},
-      grants: resolvedGrants,
+      grants: grants ?? [],
       navigation: nextNav,
     });
     setSelection(
@@ -833,80 +1023,245 @@ export function App() {
         : { type: null, id: null },
     );
     triggerWarpEnter("in");
-    setRuntimeNotice(null);
+    clearAllNotices();
     setSessionBootDone(true);
-  }, [api, resetSaveState, triggerWarpEnter]);
+    return true;
+  }, [api, clearAllNotices, resetSaveState, triggerWarpEnter]);
+
+  const ensureSystemLoaded = useCallback(async (systemId, { force = false } = {}) => {
+    const current = stateRef.current;
+    if (!systemId || current.mode === "sandbox") return;
+    if (!current.systems.some((sys) => sys.id === systemId)) return;
+    if (!force) {
+      if (current.systemLoadState?.[systemId] === "loaded") return;
+      if (inFlightLoadSystemsRef.current.has(systemId)) return;
+    }
+
+    const loadId = (systemLoadSeqRef.current.get(systemId) ?? 0) + 1;
+    systemLoadSeqRef.current.set(systemId, loadId);
+    inFlightLoadSystemsRef.current.set(systemId, loadId);
+    const requestGen = sessionGenRef.current;
+
+    dispatch({ type: "set-system-loading", systemId });
+    try {
+      const snapshot = await api.graph.getSystemSnapshot(systemId);
+      if (
+        !mountedRef.current
+        || requestGen !== sessionGenRef.current
+        || systemLoadSeqRef.current.get(systemId) !== loadId
+      ) {
+        return;
+      }
+      if (!force && stateRef.current.dirtySystems?.[systemId]) {
+        return;
+      }
+      dispatch({
+        type: "hydrate-system-snapshot",
+        systemId,
+        revision: snapshot.revision,
+        graph: snapshot.graph,
+      });
+    } catch (error) {
+      if (
+        !mountedRef.current
+        || requestGen !== sessionGenRef.current
+        || systemLoadSeqRef.current.get(systemId) !== loadId
+      ) {
+        return;
+      }
+      if (triggerSessionExpiredIfUnauthorized(error)) {
+        dispatch({
+          type: "set-system-load-error",
+          systemId,
+          error: {
+            status: error?.status ?? 401,
+            code: error?.code ?? "UNAUTHORIZED",
+            message: error?.message || "Session expired.",
+          },
+        });
+        return;
+      }
+      dispatch({
+        type: "set-system-load-error",
+        systemId,
+        error: {
+          status: error?.status,
+          code: error?.code,
+          message: error?.message || "Could not load this star system.",
+        },
+      });
+    } finally {
+      if (inFlightLoadSystemsRef.current.get(systemId) === loadId) {
+        inFlightLoadSystemsRef.current.delete(systemId);
+      }
+    }
+  }, [api, triggerSessionExpiredIfUnauthorized]);
+
+  useEffect(() => {
+    if (
+      !sessionBootDone
+      || state.mode === "sandbox"
+      || state.navigation.screen !== "system"
+      || !state.navigation.systemId
+    ) {
+      return;
+    }
+    if (state.systemLoadState?.[state.navigation.systemId] === "idle") {
+      ensureSystemLoaded(state.navigation.systemId);
+    }
+  }, [
+    ensureSystemLoaded,
+    sessionBootDone,
+    state.mode,
+    state.navigation.screen,
+    state.navigation.systemId,
+    state.systemLoadState,
+  ]);
+
+  const runSessionBoot = useCallback(async ({ initialHash = "" } = {}) => {
+    const bootSeq = bootSeqRef.current + 1;
+    bootSeqRef.current = bootSeq;
+    const bootGen = sessionGenRef.current;
+    const isStale = () => (
+      !mountedRef.current
+      || bootSeqRef.current !== bootSeq
+      || sessionGenRef.current !== bootGen
+    );
+
+    setBootRetrying(true);
+    const initialInvite = initialInviteRef.current ?? (initialHash ? parseInviteHash(initialHash) : null);
+    if (initialInvite) {
+      initialHashRef.current = "";
+      initialInviteRef.current = initialInvite;
+      clearWindowHash();
+      setPendingInvite(initialInvite);
+    }
+    let session = null;
+    try {
+      session = await api.access.getCurrentSession();
+    } catch (error) {
+      if (isStale()) return;
+      setBootError(createBootErrorPayload(
+        error,
+        "Could not check your current session with the live API.",
+      ));
+      setBootRetrying(false);
+      setSessionBootDone(true);
+      return;
+    }
+    if (isStale()) return;
+
+    if (initialInviteRef.current) {
+      setResumableSession(session);
+      setBootError(null);
+      setBootRetrying(false);
+      setSessionBootDone(true);
+      return;
+    }
+
+    if (session?.universe?.id) {
+      try {
+        await loadAuthorizedUniverse(session, { initialHash, expectedBootSeq: bootSeq, duringBoot: true });
+        if (!mountedRef.current || bootSeqRef.current !== bootSeq) return;
+        setBootError(null);
+        setBootRetrying(false);
+      } catch (error) {
+        if (!mountedRef.current || bootSeqRef.current !== bootSeq) return;
+        const isUnauthorized = error instanceof ApiClientError
+          && (error.status === 401 || error.code === "UNAUTHORIZED");
+        if (isUnauthorized) {
+          setBootError(null);
+        } else {
+          setBootError(createBootErrorPayload(
+            error,
+            "Could not load your authorized universe from the live API.",
+          ));
+        }
+        setBootRetrying(false);
+        setSessionBootDone(true);
+      }
+      return;
+    }
+
+    setBootError(null);
+    if (initialHash) {
+      const seedHierarchy = {
+        universe: seedRef.current.universe,
+        galaxies: seedRef.current.galaxies,
+        systems: seedRef.current.systems,
+      };
+      const parsed = parseNavigationHash(initialHash, seedHierarchy);
+      if (parsed.screen !== "entry") {
+        dispatch({ type: "navigate", destination: { type: "enter" } });
+        if (parsed.galaxyId) {
+          dispatch({ type: "navigate", destination: { type: "open-galaxy", id: parsed.galaxyId } });
+        }
+        if (parsed.systemId) {
+          dispatch({ type: "navigate", destination: { type: "open-system", id: parsed.systemId } });
+        }
+        if (parsed.screen === "universe" && seedRef.current.galaxies[0]) {
+          setSelection({ type: "galaxy", id: seedRef.current.galaxies[0].id });
+        }
+      }
+    }
+    setBootRetrying(false);
+    setSessionBootDone(true);
+  }, [api, loadAuthorizedUniverse]);
 
   // Session-first deep-link boot so `#/u/...` is never clobbered before checking the cookie.
   useEffect(() => {
-    const bootGen = sessionGenRef.current;
-    const initialHash = initialHashRef.current;
-    let cancelled = false;
-
-    (async () => {
-      let session = null;
-      try {
-        session = await api.access.getCurrentSession();
-      } catch {
-        session = null;
-      }
-      if (cancelled || !mountedRef.current || sessionGenRef.current !== bootGen) {
-        return;
-      }
-      if (session?.universe?.id) {
-        try {
-          await loadAuthorizedUniverse(session, { initialHash });
-          return;
-        } catch {
-          if (!cancelled && mountedRef.current) {
-            setSessionBootDone(true);
-          }
-          return;
-        }
-      }
-      if (cancelled || !mountedRef.current || sessionGenRef.current !== bootGen) {
-        return;
-      }
-      if (initialHash) {
-        const seedHierarchy = {
-          universe: seedRef.current.universe,
-          galaxies: seedRef.current.galaxies,
-          systems: seedRef.current.systems,
-        };
-        const parsed = parseNavigationHash(initialHash, seedHierarchy);
-        if (parsed.screen !== "entry") {
-          dispatch({ type: "navigate", destination: { type: "enter" } });
-          if (parsed.galaxyId) {
-            dispatch({ type: "navigate", destination: { type: "open-galaxy", id: parsed.galaxyId } });
-          }
-          if (parsed.systemId) {
-            dispatch({ type: "navigate", destination: { type: "open-system", id: parsed.systemId } });
-          }
-          if (parsed.screen === "universe" && seedRef.current.galaxies[0]) {
-            setSelection({ type: "galaxy", id: seedRef.current.galaxies[0].id });
-          }
-        }
-      }
-      setSessionBootDone(true);
-    })();
-
+    runSessionBoot({ initialHash: initialHashRef.current });
     return () => {
-      cancelled = true;
+      bootSeqRef.current += 1;
     };
-  }, [api, loadAuthorizedUniverse]);
+  }, [runSessionBoot]);
+
+  const handleRetryBoot = useCallback(() => {
+    runSessionBoot({ initialHash: initialHashRef.current });
+  }, [runSessionBoot]);
+
+  const handleCheckSession = useCallback(async () => {
+    const actionBootSeq = ++bootSeqRef.current;
+    setBootRetrying(true);
+    try {
+      const current = await api.access.getCurrentSession();
+      if (!mountedRef.current || actionBootSeq !== bootSeqRef.current) return;
+      setResumableSession(current);
+      setBootError(null);
+      notify(current ? "Review the current session below before continuing." : "No current session found.", "warn");
+    } catch (error) {
+      if (!mountedRef.current || actionBootSeq !== bootSeqRef.current) return;
+      setBootError(createBootErrorPayload(error, "Could not check your current session."));
+    } finally {
+      if (mountedRef.current && actionBootSeq === bootSeqRef.current) setBootRetrying(false);
+    }
+  }, [api, notify]);
 
   const handleResumeSession = useCallback(async () => {
     if (!resumableSession) return;
+    const actionBootSeq = bootSeqRef.current + 1;
+    bootSeqRef.current = actionBootSeq;
+    const requestGen = sessionGenRef.current;
     try {
       const current = await api.access.getCurrentSession();
+      if (
+        !mountedRef.current
+        || bootSeqRef.current !== actionBootSeq
+        || requestGen !== sessionGenRef.current
+      ) {
+        return;
+      }
       if (!current?.universe?.id) {
         setResumableSession(null);
         notify("Session expired. Rejoin with your room code and key.", "warn");
         return;
       }
-      await loadAuthorizedUniverse(current);
-      notify(`Resumed ${current.universe.name} as ${current.role}.`, "ok");
+      const loaded = await loadAuthorizedUniverse(current);
+      if (!loaded || !mountedRef.current || bootSeqRef.current !== actionBootSeq) return;
+      clearPendingInvite();
+      notify(`Resumed ${current.universe.name} as ${current.role === "owner" ? "Editor (owner)" : "Viewer"}.`, "ok");
     } catch (error) {
+      if (!mountedRef.current || bootSeqRef.current !== actionBootSeq) return;
       if (error instanceof ApiClientError && (error.status === 401 || error.code === "UNAUTHORIZED")) {
         setResumableSession(null);
         notify("Session expired. Rejoin with your room code and key.", "warn");
@@ -914,14 +1269,46 @@ export function App() {
         notify(error?.message || "Could not resume session.", "error");
       }
     }
-  }, [api, loadAuthorizedUniverse, notify, resumableSession]);
+  }, [api, clearPendingInvite, loadAuthorizedUniverse, notify, resumableSession]);
 
-  const handleJoin = useCallback(async (input) => {
-    const session = await api.access.joinSession(input);
-    await loadAuthorizedUniverse(session);
-    notify(`Joined ${session.universe.name} as ${session.role}.`, "ok");
-    return session;
-  }, [api, loadAuthorizedUniverse, notify]);
+  const handleJoin = useCallback(async (input, confirmedOwnerId = null) => {
+    if (joining) return null;
+    const actionBootSeq = ++bootSeqRef.current;
+    const requestGen = sessionGenRef.current;
+    const isCurrent = () => mountedRef.current && bootSeqRef.current === actionBootSeq
+      && sessionGenRef.current === requestGen;
+    setJoining(true);
+    setJoinError("");
+    try {
+      const result = await requestJoin(api.access, input, confirmedOwnerId, isCurrent);
+      if (!isCurrent() || !result) return null;
+      if (result.ownerSession) {
+        setViewerSwitch({ input, owner: result.ownerSession.universe });
+        if (stateRef.current.navigation.screen === "entry") setResumableSession(result.ownerSession);
+        return null;
+      }
+      const { session } = result;
+      setBootError(null);
+      setBootRetrying(false);
+      try {
+        const loaded = await loadAuthorizedUniverse(session, { expectedBootSeq: actionBootSeq });
+        if (!loaded || !mountedRef.current || bootSeqRef.current !== actionBootSeq) return null;
+      } catch (error) {
+        if (!isCurrent()) return null;
+        // The POST already replaced the cookie. Resume the new session without issuing another grant.
+        wipeToEntryWorkspace();
+        setResumableSession(session);
+        setSessionBootDone(true);
+        setBootError({ code: error?.code, message: "Signed in, but the universe could not load. Use Resume to try again." });
+        return null;
+      }
+      clearPendingInvite();
+      notify(`Joined ${session.universe.name} as ${session.role === "owner" ? "Editor (owner)" : "Viewer"}.`, "ok");
+      return session;
+    } finally {
+      if (mountedRef.current && bootSeqRef.current === actionBootSeq) setJoining(false);
+    }
+  }, [api, clearPendingInvite, joining, loadAuthorizedUniverse, notify, wipeToEntryWorkspace]);
 
   const handleCreateUniverse = useCallback(async (input) => {
     return api.access.createUniverse(input);
@@ -952,27 +1339,34 @@ export function App() {
     setPendingCustody(null);
     setPendingEntryResult(null);
     if (!result) return;
+    const actionBootSeq = bootSeqRef.current + 1;
+    bootSeqRef.current = actionBootSeq;
     try {
-      await loadAuthorizedUniverse(result);
+      const loaded = await loadAuthorizedUniverse(result);
+      if (!loaded || !mountedRef.current || bootSeqRef.current !== actionBootSeq) return;
+      clearPendingInvite();
       notify(
         result.universe?.name ? `Opened ${result.universe.name}.` : "Universe ready.",
         "ok",
       );
     } catch (error) {
+      if (!mountedRef.current || bootSeqRef.current !== actionBootSeq) return;
       notify(error?.message || "Could not open universe.", "error");
     }
-  }, [loadAuthorizedUniverse, notify, pendingEntryResult]);
+  }, [clearPendingInvite, loadAuthorizedUniverse, notify, pendingEntryResult]);
 
-  // Hierarchy & star CRUD helpers (using additive session-state.js actions + mock autosave).
+  // Hierarchy & star CRUD helpers (live API for owner galaxy/system creation; guarded for lazy loading).
   const handleCreateEntity = useCallback(async (payload) => {
     if (!canEdit) return;
     if (payload.kind === "galaxy") {
       if (stateRef.current.mode === "owner") {
+        const requestGen = sessionGenRef.current;
         try {
           const created = await api.hierarchy.createGalaxy({
             universeId: stateRef.current.universe.id,
             name: payload.name,
           });
+          if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
           dispatch({
             type: "add-galaxy",
             id: created.galaxy.id,
@@ -982,7 +1376,10 @@ export function App() {
           setSelection({ type: "galaxy", id: created.galaxy.id });
           notify(`Created galaxy "${created.galaxy.name}" with General.`, "ok");
         } catch (error) {
-          notify(error?.message || "Could not create galaxy.", "error");
+          if (mountedRef.current && requestGen === sessionGenRef.current) {
+            triggerSessionExpiredIfUnauthorized(error);
+          }
+          throw error;
         }
         return;
       }
@@ -993,11 +1390,13 @@ export function App() {
 
     if (payload.kind === "system") {
       if (stateRef.current.mode === "owner") {
+        const requestGen = sessionGenRef.current;
         try {
           const created = await api.hierarchy.createSystem({
             galaxyId: payload.galaxyId,
             name: payload.name,
           });
+          if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
           dispatch({
             type: "add-system",
             id: created.system.id,
@@ -1007,7 +1406,10 @@ export function App() {
           setSelection({ type: "system", id: created.system.id });
           notify(`Created star system "${created.system.name}".`, "ok");
         } catch (error) {
-          notify(error?.message || "Could not create star system.", "error");
+          if (mountedRef.current && requestGen === sessionGenRef.current) {
+            triggerSessionExpiredIfUnauthorized(error);
+          }
+          throw error;
         }
         return;
       }
@@ -1017,6 +1419,7 @@ export function App() {
     }
 
     if (payload.kind === "star" && activeSystem) {
+      if (!isSystemLoadedForMutation(activeSystem.id)) return;
       const id = crypto.randomUUID();
       const count = activeGraph.stars.length;
       const position = {
@@ -1035,10 +1438,19 @@ export function App() {
       scheduleSave(activeSystem.id);
       notify(`Placed "${payload.name}".`, "ok");
     }
-  }, [activeGraph.stars.length, activeSystem, api, canEdit, notify, scheduleSave]);
+  }, [
+    activeGraph.stars.length,
+    activeSystem,
+    api,
+    canEdit,
+    isSystemLoadedForMutation,
+    notify,
+    scheduleSave,
+    triggerSessionExpiredIfUnauthorized,
+  ]);
 
   const handleAddStarAt = useCallback(({ position }) => {
-    if (!canEdit || !activeSystem) return;
+    if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
     const id = crypto.randomUUID();
     const index = activeGraph.stars.length + 1;
     const name = `Star ${index}`;
@@ -1054,10 +1466,10 @@ export function App() {
     if (isMobileLayout) setMobileSheet("peek");
     scheduleSave(activeSystem.id);
     notify(`Added "${name}".`, "ok");
-  }, [activeGraph.stars.length, activeSystem, canEdit, isMobileLayout, notify, scheduleSave]);
+  }, [activeGraph.stars.length, activeSystem, canEdit, isMobileLayout, isSystemLoadedForMutation, notify, scheduleSave]);
 
   const handleUpdateStar = useCallback((starId, patch) => {
-    if (!canEdit || !activeSystem) return;
+    if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
     dispatch({
       type: "update-star",
       systemId: activeSystem.id,
@@ -1068,37 +1480,37 @@ export function App() {
     if (shouldSave) {
       scheduleSave(activeSystem.id, 350);
     }
-  }, [activeSystem, canEdit, scheduleSave]);
+  }, [activeSystem, canEdit, isSystemLoadedForMutation, scheduleSave]);
 
   const handleRenameStar = useCallback(({ id, name }) => {
     handleUpdateStar(id, { name });
   }, [handleUpdateStar]);
 
   const handleDeleteStar = useCallback((starId) => {
-    if (!canEdit || !activeSystem) return;
+    if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
     const starName = activeGraph.stars.find((s) => s.id === starId)?.name ?? "Star";
     dispatch({ type: "remove-star", systemId: activeSystem.id, starId });
     setSelection((prev) => (prev.type === "star" && prev.id === starId ? { type: null, id: null } : prev));
     scheduleSave(activeSystem.id);
     notify(`Removed "${starName}" and its links.`, "default");
-  }, [activeGraph.stars, activeSystem, canEdit, notify, scheduleSave]);
+  }, [activeGraph.stars, activeSystem, canEdit, isSystemLoadedForMutation, notify, scheduleSave]);
 
   const handleDispatchGraph = useCallback((graphAction) => {
-    if (!activeSystem) return;
+    if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
     dispatch({ type: "graph", systemId: activeSystem.id, graphAction });
     if (graphAction.type !== "move") {
       scheduleSave(activeSystem.id);
     }
-  }, [activeSystem, scheduleSave]);
+  }, [activeSystem, canEdit, isSystemLoadedForMutation, scheduleSave]);
 
   const handleMoveCommit = useCallback(() => {
-    if (activeSystem) {
+    if (activeSystem && isSystemLoadedForMutation(activeSystem.id)) {
       scheduleSave(activeSystem.id);
     }
-  }, [activeSystem, scheduleSave]);
+  }, [activeSystem, isSystemLoadedForMutation, scheduleSave]);
 
   const handleUpdateConnection = useCallback((connectionId, patch) => {
-    if (!canEdit || !activeSystem) return;
+    if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
     const existing = activeGraph.connections.find((edge) => edge.id === connectionId);
     if (!existing) return;
     const nextLabel = patch?.label !== undefined ? patch.label : (existing.label ?? "");
@@ -1109,10 +1521,10 @@ export function App() {
       graphAction: { type: "update-connection", id: connectionId, label: nextLabel, tags: nextTags },
     });
     scheduleSave(activeSystem.id, 350);
-  }, [activeGraph.connections, activeSystem, canEdit, scheduleSave]);
+  }, [activeGraph.connections, activeSystem, canEdit, isSystemLoadedForMutation, scheduleSave]);
 
   const handleDeleteConnection = useCallback((connectionId) => {
-    if (!canEdit || !activeSystem) return;
+    if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
     dispatch({
       type: "graph",
       systemId: activeSystem.id,
@@ -1121,26 +1533,29 @@ export function App() {
     setSelection((prev) => (prev.type === "edge" && prev.id === connectionId ? { type: null, id: null } : prev));
     scheduleSave(activeSystem.id);
     notify("Connection removed.", "default");
-  }, [activeSystem, canEdit, notify, scheduleSave]);
+  }, [activeSystem, canEdit, isSystemLoadedForMutation, notify, scheduleSave]);
 
   const handleOpenConflict = useCallback(() => {
-    if (!conflictState && activeSystem) {
-      const firstStar = activeGraph.stars[0];
-      const serverGraph = withStarColors(activeGraph, stateRef.current.starColors);
-      if (firstStar && serverGraph.stars[0]) {
-        serverGraph.stars[0].description = `${firstStar.description ?? ""} (Updated in another tab.)`.trim();
+    if (!conflictState) {
+      if (stateRef.current.mode !== "sandbox") return;
+      if (activeSystem) {
+        const firstStar = activeGraph.stars[0];
+        const serverGraph = withStarColors(activeGraph, stateRef.current.starColors);
+        if (firstStar && serverGraph.stars[0]) {
+          serverGraph.stars[0].description = `${firstStar.description ?? ""} (Updated in another tab.)`.trim();
+        }
+        setConflictState({
+          systemId: activeSystem.id,
+          systemName: activeSystem.name,
+          baseRevision: activeRevision,
+          currentRevision: activeRevision + 1,
+          localGraph: cloneSafe(activeGraph),
+          localStarColors: pickStarColorsForGraph(activeGraph, stateRef.current.starColors),
+          localEditVersion: stateRef.current.editVersions?.[activeSystem.id] ?? 0,
+          serverGraph,
+          serverFetchFailed: false,
+        });
       }
-      setConflictState({
-        systemId: activeSystem.id,
-        systemName: activeSystem.name,
-        baseRevision: activeRevision,
-        currentRevision: activeRevision + 1,
-        localGraph: cloneSafe(activeGraph),
-        localStarColors: pickStarColorsForGraph(activeGraph, stateRef.current.starColors),
-        localEditVersion: stateRef.current.editVersions?.[activeSystem.id] ?? 0,
-        serverGraph,
-        serverFetchFailed: false,
-      });
     }
     setConflictOpen(true);
   }, [activeGraph, activeRevision, activeSystem, conflictState]);
@@ -1162,10 +1577,11 @@ export function App() {
           });
           setConflictState(null);
           setConflictOpen(false);
-          setRuntimeNotice((prev) => (prev?.systemId === conflictState.systemId ? null : prev));
+          clearSystemNotice(conflictState.systemId);
           notify(`Reloaded rev ${latest.revision}.`, "ok");
         } catch (error) {
           if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
+          if (triggerSessionExpiredIfUnauthorized(error)) return;
           notify(error?.message || "Could not refresh server snapshot. Conflict kept open.", "error");
         }
         return;
@@ -1184,7 +1600,7 @@ export function App() {
       });
       setConflictState(null);
       setConflictOpen(false);
-      setRuntimeNotice(null);
+      clearAllNotices();
       setLabConfig((prev) => (prev.backendState === "conflict" ? { ...prev, backendState: "ready" } : prev));
       notify(`Reloaded rev ${conflictState.currentRevision} (sandbox preview).`, "ok");
     } finally {
@@ -1192,10 +1608,11 @@ export function App() {
         setConflictBusy(false);
       }
     }
-  }, [api, conflictState, notify]);
+  }, [api, clearAllNotices, clearSystemNotice, conflictState, notify, triggerSessionExpiredIfUnauthorized]);
 
   const handleOverwriteServer = useCallback(async () => {
     if (!conflictState || !canEdit || conflictState.serverFetchFailed || !conflictState.serverGraph) return;
+    const requestGen = sessionGenRef.current;
     setConflictBusy(true);
     try {
       if (stateRef.current.mode === "owner") {
@@ -1206,9 +1623,10 @@ export function App() {
           conflictState.localEditVersion ?? null,
           conflictState.localStarColors ?? null,
         );
+        if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
         if (next) {
           setConflictOpen(false);
-          setRuntimeNotice((prev) => (prev?.systemId === conflictState.systemId ? null : prev));
+          clearSystemNotice(conflictState.systemId);
           notify(`Saved over rev ${conflictState.currentRevision} (now rev ${next.revision}).`, "ok");
         }
         return;
@@ -1224,13 +1642,15 @@ export function App() {
       });
       setConflictState(null);
       setConflictOpen(false);
-      setRuntimeNotice(null);
+      clearAllNotices();
       setLabConfig((prev) => (prev.backendState === "conflict" ? { ...prev, backendState: "ready" } : prev));
       notify(`Draft saved as rev ${conflictState.currentRevision + 1} (sandbox preview).`, "ok");
     } finally {
-      setConflictBusy(false);
+      if (mountedRef.current && requestGen === sessionGenRef.current) {
+        setConflictBusy(false);
+      }
     }
-  }, [canEdit, conflictState, notify, persistSystemGraph]);
+  }, [canEdit, clearAllNotices, clearSystemNotice, conflictState, notify, persistSystemGraph]);
 
   const handleReconcileLost = useCallback(async () => {
     if (stateRef.current.mode === "owner") {
@@ -1244,7 +1664,7 @@ export function App() {
         const isDirty = Boolean(stateRef.current.dirtySystems[activeSystem.id]);
         const localPayload = JSON.stringify(buildSavePayload({ id: activeSystem.id, ...localGraph, starColors: localColors }, 0));
         const serverPayload = JSON.stringify(buildSavePayload({ id: activeSystem.id, ...snapshot.graph }, 0));
-        setRuntimeNotice((prev) => (prev?.systemId === activeSystem.id ? null : prev));
+        clearSystemNotice(activeSystem.id);
         if (isDirty && localPayload !== serverPayload) {
           setConflictState({
             systemId: activeSystem.id,
@@ -1270,38 +1690,92 @@ export function App() {
         notify(`Reconciled to rev ${snapshot.revision}.`, "ok");
       } catch (error) {
         if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
+        if (triggerSessionExpiredIfUnauthorized(error)) return;
         notify(error?.message || "Could not reconcile snapshot. Draft preserved.", "error");
       }
       return;
     }
 
-    setRuntimeNotice(null);
+    clearAllNotices();
     setLabConfig((prev) => (prev.backendState === "lost" ? { ...prev, backendState: "ready" } : prev));
     notify("Snapshot reconciled (sandbox preview).", "ok");
-  }, [activeSystem, api, notify]);
+  }, [activeSystem, api, clearAllNotices, clearSystemNotice, notify, triggerSessionExpiredIfUnauthorized]);
+
+  const refreshViewerAccess = useCallback(async () => {
+    const { mode, universe } = stateRef.current;
+    if (mode !== "owner" || !universe?.id) return null;
+    const requestGen = sessionGenRef.current;
+    try {
+      const result = await readViewerAccess(api.access, universe.id);
+      if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
+      setViewerAccessOverride(result.viewerAccess);
+      return result;
+    } catch (error) {
+      if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
+      triggerSessionExpiredIfUnauthorized(error);
+      throw error;
+    }
+  }, [api, triggerSessionExpiredIfUnauthorized]);
 
   const handleRotateViewerKey = useCallback(async (action) => {
-    const result = await api.access.rotateViewerKey({
-      universeId: stateRef.current.universe.id,
-      action,
-    });
-    const updatedGrants = await api.access.getGrantsSummary?.();
-    if (updatedGrants) {
-      dispatch({ type: "set-grants", grants: updatedGrants });
+    if (stateRef.current.mode !== "owner") return null;
+    const currentUniverseId = stateRef.current.universe?.id;
+    if (!currentUniverseId) return null;
+    const requestGen = sessionGenRef.current;
+    try {
+      const result = await api.access.rotateViewerKey({
+        universeId: currentUniverseId,
+        action,
+      });
+      if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
+      if (result?.viewerAccess) {
+        setViewerAccessOverride(result.viewerAccess);
+      }
+      const toastMessage = action === "rotate"
+        ? "Viewer room key rotated."
+        : action === "public"
+          ? "Viewer access set to public read-only."
+          : "Viewer access revoked.";
+      notify(toastMessage, action === "rotate" ? "ok" : "warn");
+      return result;
+    } catch (error) {
+      if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
+      if (!error?.uncertain) {
+        triggerSessionExpiredIfUnauthorized(error);
+        throw error;
+      }
+      // A lost reply may have invalidated the displayed key, even if the mode is still "key".
+      setViewerAccessOverride("unknown");
+      const refreshed = await refreshViewerAccess().catch(() => null);
+      if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
+      throw new ApiClientError({
+        status: error.status,
+        code: error.code,
+        uncertain: true,
+        message: refreshed
+          ? "The change may have succeeded. The current mode is shown above. Any newly issued key was lost. Rotate again if you need a working key."
+          : "The change may have succeeded. Check viewer access before making another change.",
+      });
     }
-    notify(
-      action === "rotate" ? "Viewer key rotated." : "Viewer access revoked.",
-      action === "rotate" ? "ok" : "warn",
-    );
-    return result;
-  }, [api, notify]);
+  }, [api, notify, refreshViewerAccess, triggerSessionExpiredIfUnauthorized]);
 
   const handleDeleteUniverse = useCallback(async () => {
-    await api.access.deleteUniverse(stateRef.current.universe.id);
-    wipeToEntryWorkspace({ keepResumableSession: false });
-    setSessionBootDone(true);
-    notify("Universe marked for deletion (202).", "warn");
-  }, [api, notify, wipeToEntryWorkspace]);
+    const currentUniverseId = stateRef.current.universe?.id;
+    if (!currentUniverseId) return;
+    const requestGen = sessionGenRef.current;
+    try {
+      await api.access.deleteUniverse(currentUniverseId);
+      if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
+      wipeToEntryWorkspace({ keepResumableSession: false });
+      setSessionBootDone(true);
+      notify("Universe marked for deletion (202).", "warn");
+    } catch (error) {
+      if (mountedRef.current && requestGen === sessionGenRef.current) {
+        triggerSessionExpiredIfUnauthorized(error);
+      }
+      throw error;
+    }
+  }, [api, notify, triggerSessionExpiredIfUnauthorized, wipeToEntryWorkspace]);
 
   const handleLabChangePage = useCallback((nextPage) => {
     if (nextPage === "entry") {
@@ -1344,6 +1818,7 @@ export function App() {
   }, []);
 
   const handleLabChangeBackendState = useCallback((nextState) => {
+    if (stateRef.current.mode !== "sandbox") return;
     setLabConfig((prev) => ({ ...prev, backendState: nextState }));
     if (nextState === "conflict" && activeSystem) {
       const firstStar = activeGraph.stars[0];
@@ -1372,8 +1847,41 @@ export function App() {
   }), [activeGraph.stars.length, state.galaxies.length, state.systems.length]);
 
   const cosmosMetrics = useMemo(
-    () => buildSystemMetricsMaps(state.galaxies, state.systems, state.graphs, state.revisions),
-    [state.galaxies, state.graphs, state.revisions, state.systems],
+    () => buildSystemMetricsMaps(
+      state.galaxies,
+      state.systems,
+      state.graphs,
+      state.revisions,
+      state.systemMeta,
+      state.systemLoadState,
+    ),
+    [state.galaxies, state.graphs, state.revisions, state.systemLoadState, state.systemMeta, state.systems],
+  );
+
+  const isLiveMode = state.mode !== "sandbox";
+  const activeSystemLoadState = activeSystem
+    ? (state.systemLoadState?.[activeSystem.id] ?? "loaded")
+    : "loaded";
+  const activeSystemLoadError = activeSystem
+    ? (state.systemLoadErrors?.[activeSystem.id] ?? null)
+    : null;
+  const isActiveSystemLoaded = !activeSystem
+    || !isLiveMode
+    || activeSystemLoadState === "loaded";
+  const effectiveCanEdit = canEdit && (canvasLevel !== "system" || isActiveSystemLoaded);
+  const hasUnsavedChanges = useMemo(
+    () => Object.values(state.dirtySystems ?? {}).some(Boolean),
+    [state.dirtySystems],
+  );
+  const viewerPrompt = viewerSwitch ?? (!isEntry && pendingInvite ? {
+    input: { roomCode: pendingInvite.roomCode, role: "viewer", key: pendingInvite.viewerKey },
+    owner: state.mode === "owner" ? universe : null,
+  } : null);
+  const loadedSystemsCount = useMemo(
+    () => state.systems.filter((sys) => (
+      !isLiveMode || state.systemLoadState?.[sys.id] === "loaded"
+    )).length,
+    [isLiveMode, state.systemLoadState, state.systems],
   );
 
   const selectedStar = selection.type === "star"
@@ -1400,16 +1908,34 @@ export function App() {
   }), [state.galaxies, state.grants, state.graphs, state.revisions, state.starColors, state.systems, state.universe]);
 
   const showInspectInToolbar = isMobileLayout || !inspectorOpen;
-  const activeBackendState = labConfig.backendState !== "ready"
-    ? labConfig.backendState
-    : (runtimeNotice?.backendState ?? "ready");
-  const activeErrorCode = labConfig.backendState === "error"
-    ? labConfig.errorCode
-    : (runtimeNotice?.errorCode ?? labConfig.errorCode);
-  const activeLimitMode = labConfig.backendState === "limit"
-    ? labConfig.limitMode
-    : (runtimeNotice?.limitMode ?? labConfig.limitMode);
-  const effectiveBackendState = activeBackendState === "ready" && saveInFlight
+  const activeRuntimeNotice = useMemo(
+    () => resolveActiveNotice(runtimeNotice, activeSystem?.id ?? null),
+    [activeSystem?.id, runtimeNotice],
+  );
+  const activeBackendState = isLiveMode
+    ? (activeRuntimeNotice?.backendState ?? "ready")
+    : (labConfig.backendState !== "ready"
+      ? labConfig.backendState
+      : (activeRuntimeNotice?.backendState ?? "ready"));
+  const activeErrorCode = isLiveMode
+    ? (activeRuntimeNotice?.errorCode ?? "503")
+    : (labConfig.backendState === "error"
+      ? labConfig.errorCode
+      : (activeRuntimeNotice?.errorCode ?? labConfig.errorCode));
+  const activeLimitMode = isLiveMode
+    ? (activeRuntimeNotice?.limitMode ?? "409")
+    : (labConfig.backendState === "limit"
+      ? labConfig.limitMode
+      : (activeRuntimeNotice?.limitMode ?? labConfig.limitMode));
+  const showSystemLoadOverlay = Boolean(
+    !runtimeNotice.session
+    && canvasLevel === "system"
+    && activeSystem
+    && isLiveMode
+    && (activeSystemLoadState === "idle" || activeSystemLoadState === "loading" || activeSystemLoadState === "error"),
+  );
+  const effectiveBackendState = activeBackendState === "ready"
+    && (saveInFlight || (showSystemLoadOverlay && activeSystemLoadState !== "error"))
     ? "loading"
     : activeBackendState;
 
@@ -1419,23 +1945,85 @@ export function App() {
       errorCode={activeErrorCode}
       retryAfter={labConfig.retryAfter}
       limitMode={activeLimitMode}
-      canEdit={canEdit}
+      canEdit={effectiveCanEdit}
       canvasLevel={canvasLevel}
       onAddFirstStar={() => setCreateDialog({ open: true, kind: "star" })}
       onRetry={() => {
-        setRuntimeNotice(null);
-        setLabConfig((prev) => ({ ...prev, backendState: "ready" }));
+        if (isLiveMode && runtimeNotice.session?.errorCode === "401") {
+          handleGoEntry();
+          return;
+        }
+        if (isLiveMode) {
+          if (activeSystem?.id) clearSystemNotice(activeSystem.id);
+        } else {
+          clearAllNotices();
+          setLabConfig((prev) => ({ ...prev, backendState: "ready" }));
+        }
         runHealthCheck();
       }}
       onReturnToEntry={handleGoEntry}
       onOpenConflict={handleOpenConflict}
       onReconcile={handleReconcileLost}
       onDismissLimit={() => {
-        setRuntimeNotice(null);
-        setLabConfig((prev) => ({ ...prev, backendState: "ready" }));
+        if (isLiveMode) {
+          if (activeSystem?.id) clearSystemNotice(activeSystem.id);
+        } else {
+          clearAllNotices();
+          setLabConfig((prev) => ({ ...prev, backendState: "ready" }));
+        }
       }}
     />
   );
+
+  const systemLoadOverlayNode = showSystemLoadOverlay ? (
+    activeSystemLoadState === "error" ? (
+      <div className="canvas-state-overlay" role="alert">
+        <div className="frame state-card" style={{ maxWidth: 380 }}>
+          <div className="frame-inner state-card-inner">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--accent-rose)" }}>
+              <AlertTriangle size={17} strokeWidth={1.5} aria-hidden="true" />
+              <span className="mono" style={{ fontSize: 11 }}>
+                {activeSystemLoadError?.code || "LOAD_ERROR"}
+              </span>
+            </div>
+            <h2>Could not load {activeSystem.name}</h2>
+            <p>{activeSystemLoadError?.message || "Could not load this star system."}</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => ensureSystemLoaded(activeSystem.id, { force: true })}
+              >
+                <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
+                <span>Retry</span>
+              </Button>
+              <Button size="sm" onClick={handleBack}>
+                Back to galaxy
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ) : (
+      <div
+        className="canvas-state-overlay"
+        role="status"
+        aria-live="polite"
+        aria-label={`Loading ${activeSystem.name}`}
+      >
+        <div className="frame state-card" style={{ maxWidth: 340 }}>
+          <div className="frame-inner state-card-inner" style={{ gap: 10 }}>
+            <div className="skel-bar" style={{ width: "44%" }} />
+            <div className="skel-bar" style={{ width: "86%" }} />
+            <div className="skel-bar" style={{ width: "68%" }} />
+            <p style={{ marginTop: 4, fontSize: 12 }}>
+              Loading {activeSystem.name}…
+            </p>
+          </div>
+        </div>
+      </div>
+    )
+  ) : null;
 
   return (
     <div className="stage">
@@ -1452,13 +2040,20 @@ export function App() {
             labOpen={labOpen}
             onExploreSandbox={handleExploreSandbox}
             onJoin={handleJoin}
+            joining={joining}
             onCreateUniverse={handleCreateUniverse}
             onRecoverAccess={handleRecoverAccess}
             onCreateSuccess={handleCreateSuccess}
             onRecoverSuccess={handleRecoverSuccess}
             resumableSession={resumableSession}
             onResumeSession={handleResumeSession}
-            sampleCredentials={sampleCredentials}
+            onCheckSession={handleCheckSession}
+            pendingInvite={pendingInvite}
+            onClearInvite={clearPendingInvite}
+            sampleCredentials={null}
+            bootError={bootError}
+            bootRetrying={bootRetrying}
+            onRetryBoot={handleRetryBoot}
             portalContainer={portalContainer}
             backendState={labConfig.backendState}
           />
@@ -1514,6 +2109,8 @@ export function App() {
                 systems={state.systems}
                 graphs={state.graphs}
                 revisions={state.revisions}
+                systemMeta={state.systemMeta}
+                systemLoadState={state.systemLoadState}
                 starColors={state.starColors}
                 canvasLevel={canvasLevel}
                 activeGalaxyId={activeGalaxy?.id ?? null}
@@ -1521,7 +2118,7 @@ export function App() {
                 selectedStarId={selection.type === "star" ? selection.id : null}
                 selectedGalaxyId={selection.type === "galaxy" ? selection.id : null}
                 selectedSystemId={selection.type === "system" ? selection.id : null}
-                canEdit={canEdit}
+                canEdit={effectiveCanEdit}
                 onSelectUniverse={() => navigateLevel({ level: "universe" })}
                 onSelectGalaxy={(galaxyId) => {
                   navigateLevel({ level: "galaxy", galaxyId });
@@ -1557,7 +2154,7 @@ export function App() {
                       dispatchGraph={handleDispatchGraph}
                       system={activeSystem}
                       navigationContext={{ universe, galaxy: activeGalaxy }}
-                      canEdit={canEdit}
+                      canEdit={effectiveCanEdit}
                       minimalChrome
                       selectedStar={selection.type === "star" ? selection.id : null}
                       onSelectStar={(id) => {
@@ -1580,14 +2177,14 @@ export function App() {
                       }}
                       getStarColor={(id) => getStarColor(state, id)}
                       showInspectInToolbar={showInspectInToolbar}
-                      hideLevelHint={activeBackendState !== "ready"}
+                      hideLevelHint={activeBackendState !== "ready" || showSystemLoadOverlay}
                       openEdgeCardOnSelect={!inspectorOpen || isMobileLayout}
                       onMoveCommit={handleMoveCommit}
                       onZoomOut={handleBack}
                       zoomOutLabel={activeGalaxy?.name ?? "galaxy"}
                       fitViewSignal={fitViewSignal}
                       connectRequest={connectRequest}
-                      overlayChildren={stateOverlayNode}
+                      overlayChildren={systemLoadOverlayNode ?? stateOverlayNode}
                     />
                   ) : (
                     <CosmosStage
@@ -1651,6 +2248,8 @@ export function App() {
                 systems={state.systems}
                 graphs={state.graphs}
                 revisions={state.revisions}
+                systemMeta={state.systemMeta}
+                systemLoadState={state.systemLoadState}
                 starColors={state.starColors}
                 activeGalaxy={activeGalaxy}
                 activeSystem={activeSystem}
@@ -1658,7 +2257,7 @@ export function App() {
                 selectedConnection={selectedConnection}
                 selectedGalaxy={selectedGalaxy}
                 selectedSystem={selectedSystem}
-                canEdit={canEdit}
+                canEdit={effectiveCanEdit}
                 onClearSelection={() => setSelection({ type: null, id: null })}
                 onUpdateStar={handleUpdateStar}
                 onDeleteStar={handleDeleteStar}
@@ -1687,7 +2286,7 @@ export function App() {
               systems={state.systems}
               graphs={state.graphs}
               revisions={state.revisions}
-              canEdit={canEdit}
+              canEdit={effectiveCanEdit}
               onAddStar={() => setCreateDialog({ open: true, kind: "star" })}
               onCreateGalaxy={() => setCreateDialog({ open: true, kind: "galaxy" })}
               onCreateSystem={() => setCreateDialog({ open: true, kind: "system" })}
@@ -1708,11 +2307,13 @@ export function App() {
             <SharingDrawer
               open={sharingOpen}
               onOpenChange={setSharingOpen}
-              universe={universe}
+              universe={sharingUniverse}
               grants={state.grants}
               mode={state.mode}
               canManageAccess={canManageAccess}
+              hasUnsavedChanges={hasUnsavedChanges}
               onRotateViewerKey={handleRotateViewerKey}
+              onRefreshViewerAccess={refreshViewerAccess}
               onDeleteUniverse={handleDeleteUniverse}
               portalContainer={portalContainer}
             />
@@ -1757,11 +2358,20 @@ export function App() {
           backendState={labConfig.backendState}
           onChangeBackendState={handleLabChangeBackendState}
           errorCode={labConfig.errorCode}
-          onChangeErrorCode={(errorCode) => setLabConfig((prev) => ({ ...prev, errorCode }))}
+          onChangeErrorCode={(errorCode) => {
+            if (stateRef.current.mode !== "sandbox") return;
+            setLabConfig((prev) => ({ ...prev, errorCode }));
+          }}
           limitMode={labConfig.limitMode}
-          onChangeLimitMode={(limitMode) => setLabConfig((prev) => ({ ...prev, limitMode }))}
-          role={state.mode}
-          onChangeRole={(role) => dispatch({ type: "set-mode", mode: role })}
+          onChangeLimitMode={(limitMode) => {
+            if (stateRef.current.mode !== "sandbox") return;
+            setLabConfig((prev) => ({ ...prev, limitMode }));
+          }}
+          role={state.simulatedRole ?? state.mode}
+          onChangeRole={(role) => {
+            if (stateRef.current.mode !== "sandbox") return;
+            dispatch({ type: "set-sandbox-role", role });
+          }}
           mobilePreview={mobilePreview}
           onChangeMobilePreview={setMobilePreview}
           healthMode={labConfig.healthMode}
@@ -1771,6 +2381,9 @@ export function App() {
           onToggleSpriteSlots={setShowSpriteSlots}
           universeData={universeDataForLab}
           activeSystemId={activeSystem?.id ?? null}
+          isLiveSession={isLiveMode}
+          loadedSystemsCount={loadedSystemsCount}
+          totalSystemsCount={state.systems.length}
         />
 
         <CustodyModal
@@ -1778,6 +2391,32 @@ export function App() {
           custody={pendingCustody}
           onAcknowledge={handleAcknowledgeCustody}
           portalContainer={portalContainer}
+        />
+
+        <ViewerJoinDialog
+          prompt={viewerPrompt}
+          hasUnsavedChanges={!isEntry && hasUnsavedChanges}
+          saving={saveInFlight}
+          joining={joining}
+          error={joinError}
+          portalContainer={portalContainer}
+          onCancel={() => {
+            if (isEntry) {
+              setViewerSwitch(null);
+              setJoinError("");
+            } else {
+              clearPendingInvite();
+            }
+          }}
+          onConfirm={async () => {
+            try {
+              await handleJoin(viewerPrompt.input, viewerPrompt.owner?.id);
+            } catch (error) {
+              setJoinError(error?.uncertain
+                ? "The join may have succeeded. Check your current session before trying again."
+                : error?.message || "Could not join this universe.");
+            }
+          }}
         />
 
         <ToastViewport container={portalContainer} />

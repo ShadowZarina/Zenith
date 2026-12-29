@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, Eye, EyeOff } from "lucide-react";
 import { Button, Dialog, DialogPopup } from "../../components/ui/index.js";
-import { ApiClientError, LIMITS, isValidRoomCode, normalizeRoomCode } from "../../api/index.js";
+import { ApiClientError, LIMITS, ROOM_CODE_ALPHABET, isValidRoomCode, normalizeRoomCode } from "../../api/index.js";
 import { RoomCodeInput } from "./JoinCard.jsx";
 
 export function formatRecoverError(err) {
@@ -39,23 +39,27 @@ export function resolveRecoverFailure(err) {
   };
 }
 
+const ROOM_CODE_SEGMENT_PATTERN = new RegExp(`^[${ROOM_CODE_ALPHABET}]{3}$`);
+
 export function buildRecoverSubmission({
-  segments = ["", "", ""],
+  segments = ["", ""],
   currentKind = "code",
   currentSecret = "",
   newKind = "code",
   newPassword = "",
   confirmPassword = "",
 } = {}) {
-  const safeSegments = Array.isArray(segments) ? segments : ["", "", ""];
+  const safeSegments = Array.isArray(segments) ? segments : ["", ""];
   const roomCode = normalizeRoomCode(safeSegments.join(""));
-  if (!isValidRoomCode(roomCode)) {
-    const firstInvalid = safeSegments.findIndex(
-      (part) => typeof part !== "string" || !/^[0-9a-fA-F]{4}$/.test(part),
-    );
+  const firstInvalid = safeSegments.length === 2
+    ? safeSegments.findIndex(
+      (part) => typeof part !== "string" || !ROOM_CODE_SEGMENT_PATTERN.test(part.toUpperCase()),
+    )
+    : 0;
+  if (!isValidRoomCode(roomCode) || firstInvalid !== -1) {
     return {
       ok: false,
-      error: "Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).",
+      error: "Enter all 6 characters of your room code (XXX-XXX).",
       focusSegmentIndex: firstInvalid === -1 ? 0 : firstInvalid,
     };
   }
@@ -110,6 +114,7 @@ export function RecoverAccessDialog({
   open,
   onOpenChange,
   onRecoverAccess,
+  onCheckSession,
   portalContainer,
 }) {
   const idPrefix = useId();
@@ -123,9 +128,9 @@ export function RecoverAccessDialog({
   const errorId = `${idPrefix}-error`;
 
   const prevOpenRef = useRef(false);
-  const pinRefs = useRef([null, null, null]);
+  const pinRefs = useRef([null, null]);
 
-  const [segments, setSegments] = useState(["", "", ""]);
+  const [segments, setSegments] = useState(["", ""]);
   const [currentKind, setCurrentKind] = useState("code");
   const [currentSecret, setCurrentSecret] = useState("");
   const [revealCurrent, setRevealCurrent] = useState(false);
@@ -141,14 +146,16 @@ export function RecoverAccessDialog({
   const [uncertain, setUncertain] = useState(false);
 
   useEffect(() => {
-    if (open && !prevOpenRef.current) {
-      setSegments(["", "", ""]);
-      setCurrentKind("code");
+    if (!open) {
       setCurrentSecret("");
-      setRevealCurrent(false);
-      setNewKind("code");
       setNewPassword("");
       setConfirmPassword("");
+    }
+    if (open && !prevOpenRef.current) {
+      setSegments(["", ""]);
+      setCurrentKind("code");
+      setRevealCurrent(false);
+      setNewKind("code");
       setRevealNew(false);
       setRevealConfirm(false);
       setSubmitting(false);
@@ -160,7 +167,7 @@ export function RecoverAccessDialog({
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || uncertain) return;
 
     const submission = buildRecoverSubmission({
       segments,
@@ -199,11 +206,18 @@ export function RecoverAccessDialog({
     && (newPassword.length < LIMITS.PASSWORD_MIN_LENGTH || newPassword.length > LIMITS.PASSWORD_MAX_LENGTH);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(nextOpen, details) => {
+      if (!nextOpen && submitting) {
+        details?.cancel?.();
+        return;
+      }
+      onOpenChange?.(nextOpen);
+    }}>
       <DialogPopup
         title="Recover owner access"
         description="Verify your current recovery credential to issue a fresh owner key and rotate recovery access."
         container={portalContainer}
+        showClose={!submitting}
         footer={(
           <>
             <Button
@@ -213,14 +227,18 @@ export function RecoverAccessDialog({
             >
               {uncertain ? "Close" : "Cancel"}
             </Button>
-            <Button
-              type="submit"
-              form={formId}
-              variant="primary"
-              disabled={submitting}
-            >
-              {submitting ? "Recovering…" : "Recover access"}
-            </Button>
+            {uncertain ? (
+              <Button variant="primary" onClick={() => {
+                onOpenChange?.(false);
+                onCheckSession?.();
+              }}>
+                Check current session
+              </Button>
+            ) : (
+              <Button type="submit" form={formId} variant="primary" disabled={submitting}>
+                {submitting ? "Recovering…" : "Recover access"}
+              </Button>
+            )}
           </>
         )}
       >
@@ -234,7 +252,7 @@ export function RecoverAccessDialog({
             <div className="field-label">
               <label htmlFor={`${idPrefix}-pin-0`}>Room code</label>
               <span className="mono" style={{ fontSize: "10.5px", color: "var(--ink-caption)" }}>
-                12 hex chars
+                6 chars
               </span>
             </div>
             <RoomCodeInput
@@ -293,7 +311,7 @@ export function RecoverAccessDialog({
                 autoComplete="off"
                 spellCheck={false}
                 disabled={submitting}
-                placeholder={currentKind === "code" ? "43-character recovery code" : "Enter current password"}
+                placeholder={currentKind === "code" ? "22-character recovery code" : "Enter current password"}
                 value={currentSecret}
                 onChange={(event) => {
                   setCurrentSecret(event.target.value);
@@ -458,7 +476,7 @@ export function RecoverAccessDialog({
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                 <span>{error}</span>
                 <span style={{ color: "var(--ink-secondary)" }}>
-                  Do not retry the old code until you verify whether recovery committed.
+                  Recovery may have succeeded. Check your current session before retrying. If recovery succeeded, the old credential has expired and the new keys cannot be shown again.
                 </span>
               </div>
             </div>

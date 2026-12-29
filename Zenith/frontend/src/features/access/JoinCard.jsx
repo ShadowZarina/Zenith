@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { Button } from "../../components/ui/index.js";
 import {
   ApiClientError,
+  ROOM_CODE_LENGTH,
   extractRoomCodeFromText,
   formatRoomCode,
   isValidRoomCode,
@@ -10,11 +11,16 @@ import {
   stripRoomCodeMask,
 } from "../../api/index.js";
 
-const PIN_PLACEHOLDERS = ["4F9A", "2C11", "B807"];
+const PIN_PLACEHOLDERS = ["XXX", "XXX"];
+const SEGMENT_LENGTH = 3;
+const SEGMENT_COUNT = 2;
 
 function splitRoomCode(raw) {
-  const clean = stripRoomCodeMask(raw).slice(0, 12);
-  return [clean.slice(0, 4), clean.slice(4, 8), clean.slice(8, 12)];
+  const clean = stripRoomCodeMask(raw).slice(0, ROOM_CODE_LENGTH);
+  return [
+    clean.slice(0, SEGMENT_LENGTH),
+    clean.slice(SEGMENT_LENGTH, ROOM_CODE_LENGTH),
+  ];
 }
 
 export function RoomCodeInput({
@@ -23,12 +29,12 @@ export function RoomCodeInput({
   disabled = false,
   idPrefix,
   describedBy,
-  label = "Three-part room code",
+  label = "Two-part room code",
   inputRefs,
 }) {
   const generatedId = useId();
   const baseId = idPrefix ?? generatedId;
-  const fallbackRefs = useRef([null, null, null]);
+  const fallbackRefs = useRef([null, null]);
   const refs = inputRefs ?? fallbackRefs;
 
   function focusSegment(index, caret = "end") {
@@ -45,7 +51,7 @@ export function RoomCodeInput({
 
   function handleChange(index, rawValue) {
     const cleaned = stripRoomCodeMask(rawValue);
-    if (cleaned.length > 4) {
+    if (cleaned.length > SEGMENT_LENGTH) {
       const merged = [
         ...segments.slice(0, index),
         cleaned,
@@ -53,16 +59,21 @@ export function RoomCodeInput({
       ].join("");
       const next = splitRoomCode(merged);
       onChange(next);
-      const targetIndex = Math.min(2, Math.floor(Math.max(0, stripRoomCodeMask(merged).length - 1) / 4));
+      const targetIndex = Math.min(
+        SEGMENT_COUNT - 1,
+        Math.floor(
+          Math.max(0, stripRoomCodeMask(merged).length - 1) / SEGMENT_LENGTH,
+        ),
+      );
       requestAnimationFrame(() => focusSegment(targetIndex, "end"));
       return;
     }
 
     const next = [...segments];
-    next[index] = cleaned.slice(0, 4);
+    next[index] = cleaned.slice(0, SEGMENT_LENGTH);
     onChange(next);
 
-    if (cleaned.length === 4 && index < 2) {
+    if (cleaned.length === SEGMENT_LENGTH && index < SEGMENT_COUNT - 1) {
       requestAnimationFrame(() => focusSegment(index + 1, "start"));
     }
   }
@@ -75,17 +86,26 @@ export function RoomCodeInput({
 
     let next;
     let focusIdx;
-    if (cleaned.length > 4 || index === 0) {
+    if (cleaned.length > SEGMENT_LENGTH || index === 0) {
       next = splitRoomCode(cleaned);
       const filledLen = next.join("").length;
-      focusIdx = filledLen >= 12 ? 2 : Math.min(2, Math.floor(filledLen / 4));
+      focusIdx =
+        filledLen >= ROOM_CODE_LENGTH
+          ? SEGMENT_COUNT - 1
+          : Math.min(SEGMENT_COUNT - 1, Math.floor(filledLen / SEGMENT_LENGTH));
     } else {
       next = [...segments];
-      next[index] = cleaned.slice(0, 4);
-      focusIdx = cleaned.length === 4 && index < 2 ? index + 1 : index;
+      next[index] = cleaned.slice(0, SEGMENT_LENGTH);
+      focusIdx =
+        cleaned.length === SEGMENT_LENGTH && index < SEGMENT_COUNT - 1
+          ? index + 1
+          : index;
     }
     onChange(next);
-    const focusCaret = cleaned.length === 4 && index < 2 ? "start" : "end";
+    const focusCaret =
+      cleaned.length === SEGMENT_LENGTH && index < SEGMENT_COUNT - 1
+        ? "start"
+        : "end";
     requestAnimationFrame(() => focusSegment(focusIdx, focusCaret));
   }
 
@@ -96,16 +116,21 @@ export function RoomCodeInput({
       focusSegment(index - 1, "end");
       return;
     }
-    if (event.key === "ArrowLeft" && input.selectionStart === 0 && input.selectionEnd === 0 && index > 0) {
+    if (
+      event.key === "ArrowLeft" &&
+      input.selectionStart === 0 &&
+      input.selectionEnd === 0 &&
+      index > 0
+    ) {
       event.preventDefault();
       focusSegment(index - 1, "end");
       return;
     }
     if (
-      event.key === "ArrowRight"
-      && input.selectionStart === input.value.length
-      && input.selectionEnd === input.value.length
-      && index < 2
+      event.key === "ArrowRight" &&
+      input.selectionStart === input.value.length &&
+      input.selectionEnd === input.value.length &&
+      index < SEGMENT_COUNT - 1
     ) {
       event.preventDefault();
       focusSegment(index + 1, "start");
@@ -114,7 +139,7 @@ export function RoomCodeInput({
 
   return (
     <div className="pin-group" role="group" aria-label={label}>
-      {[0, 1, 2].map((index) => (
+      {[0, 1].map((index) => (
         <Fragment key={index}>
           <input
             ref={(el) => {
@@ -132,11 +157,13 @@ export function RoomCodeInput({
             onChange={(event) => handleChange(index, event.target.value)}
             onPaste={(event) => handlePaste(index, event)}
             onKeyDown={(event) => handleKeyDown(index, event)}
-            aria-label={`Room code part ${index + 1} of 3`}
+            aria-label={`Room code part ${index + 1} of 2`}
             aria-describedby={describedBy}
           />
-          {index < 2 ? (
-            <span className="pin-dash" aria-hidden="true">-</span>
+          {index < SEGMENT_COUNT - 1 ? (
+            <span className="pin-dash" aria-hidden="true">
+              -
+            </span>
           ) : null}
         </Fragment>
       ))}
@@ -146,46 +173,69 @@ export function RoomCodeInput({
 
 function formatJoinError(err) {
   if (err instanceof ApiClientError) {
+    if (err.uncertain)
+      return "The join may have succeeded. Check your current session before trying again.";
     if (err.status === 429) {
       if (err.retryAfter != null && err.retryAfter > 0) {
         return `Too many attempts. Try again in ${err.retryAfter} seconds.`;
       }
-      return err.message || "Too many attempts. Please wait a moment and try again.";
+      return (
+        err.message || "Too many attempts. Please wait a moment and try again."
+      );
     }
     if (err.status === 401) {
       return err.message || "Invalid room code or access key.";
     }
     if (err.status === 503) {
-      return err.message || "Service temporarily unavailable. Please try again shortly.";
+      return (
+        err.message ||
+        "Service temporarily unavailable. Please try again shortly."
+      );
     }
-    return err.message || "Unable to enter this universe. Please check your credentials.";
+    return (
+      err.message ||
+      "Unable to enter this universe. Please check your credentials."
+    );
   }
   return err?.message || "Unable to enter this universe. Please try again.";
 }
 
 export function JoinCard({
   onJoin,
+  onCheckSession,
   sampleCredentials = null,
   disabled = false,
+  pendingInvite = null,
+  onClearInvite,
 }) {
   const idPrefix = useId();
   const keyInputId = `${idPrefix}-key`;
   const errorId = `${idPrefix}-error`;
   const roleLabelId = `${idPrefix}-role-label`;
 
-  const pinRefs = useRef([null, null, null]);
+  const pinRefs = useRef([null, null]);
   const keyInputRef = useRef(null);
   const shakeTimerRef = useRef(null);
   const confirmTimerRef = useRef(null);
 
-  const [segments, setSegments] = useState(["", "", ""]);
+  const [segments, setSegments] = useState(["", ""]);
   const [role, setRole] = useState("owner");
   const [accessKey, setAccessKey] = useState("");
   const [revealKey, setRevealKey] = useState(false);
   const [error, setError] = useState("");
+  const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [shaking, setShaking] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+
+  useEffect(() => {
+    if (!pendingInvite?.roomCode) return;
+    setRole("viewer");
+    setSegments(splitRoomCode(pendingInvite.roomCode));
+    setAccessKey(pendingInvite.viewerKey || "");
+    setError("");
+    setUncertain(false);
+  }, [pendingInvite]);
 
   useEffect(() => {
     return () => {
@@ -207,9 +257,10 @@ export function JoinCard({
 
   function fillSample(targetRole) {
     if (!sampleCredentials?.roomCode) return;
-    const keyValue = targetRole === "owner"
-      ? sampleCredentials.ownerKey
-      : sampleCredentials.viewerKey;
+    const keyValue =
+      targetRole === "owner"
+        ? sampleCredentials.ownerKey
+        : sampleCredentials.viewerKey;
     if (!keyValue) return;
     setSegments(splitRoomCode(sampleCredentials.roomCode));
     setRole(targetRole);
@@ -224,28 +275,39 @@ export function JoinCard({
 
     const roomCode = normalizeRoomCode(segments.join(""));
     if (!isValidRoomCode(roomCode)) {
-      setError("Enter all 12 hexadecimal characters of your room code (XXXX-XXXX-XXXX).");
+      setError("Enter all 6 characters of your room code (XXX-XXX).");
       triggerShake();
-      const firstIncomplete = segments.findIndex((part) => part.length < 4);
+      const firstIncomplete = segments.findIndex(
+        (part) => part.length < SEGMENT_LENGTH,
+      );
       pinRefs.current[firstIncomplete === -1 ? 0 : firstIncomplete]?.focus();
       return;
     }
 
-    if (!accessKey || !accessKey.trim()) {
-      setError(`Enter your ${role} key to continue.`);
+    const trimmedKey = typeof accessKey === "string" ? accessKey.trim() : "";
+    if (role === "owner" && !trimmedKey) {
+      setError("Enter your owner key to continue.");
       triggerShake();
       keyInputRef.current?.focus();
       return;
     }
 
     setError("");
+    setUncertain(false);
     setSubmitting(true);
     try {
-      await onJoin?.({ roomCode, role, key: accessKey });
+      const joinResult = await onJoin?.({
+        roomCode,
+        role,
+        key: role === "viewer" ? (trimmedKey ? accessKey : "") : accessKey,
+      });
+      if (joinResult === null) return;
+      onClearInvite?.();
       setConfirmed(true);
       if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = setTimeout(() => setConfirmed(false), 450);
     } catch (err) {
+      setUncertain(Boolean(err?.uncertain));
       setError(formatJoinError(err));
       triggerShake();
     } finally {
@@ -264,14 +326,42 @@ export function JoinCard({
         "join-frame",
         shaking ? "is-shaking" : "",
         confirmed ? "is-join-confirmed" : "",
-      ].filter(Boolean).join(" ")}
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
-      <form className="frame-inner join-panel" onSubmit={handleSubmit} noValidate>
+      <form
+        className="frame-inner join-panel"
+        onSubmit={handleSubmit}
+        noValidate
+      >
+        {pendingInvite?.roomCode ? (
+          <div
+            role="status"
+            style={{
+              padding: "9px 11px",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--accent-sky-line, var(--border-subtle))",
+              background: "var(--accent-sky-dim, rgba(154, 192, 236, 0.08))",
+              color: "var(--ink-primary)",
+              fontSize: "12px",
+              lineHeight: 1.45,
+            }}
+          >
+            {pendingInvite.viewerKey
+              ? "Invite link loaded — review and click Join as Viewer to continue."
+              : "Public viewer invite loaded — click Join as Viewer to continue."}
+          </div>
+        ) : null}
+
         <div>
           <div className="field-label">
             <label htmlFor={`${idPrefix}-pin-0`}>Room code</label>
-            <span className="mono" style={{ fontSize: "10.5px", color: "var(--ink-caption)" }}>
-              12 hex chars
+            <span
+              className="mono"
+              style={{ fontSize: "10.5px", color: "var(--ink-caption)" }}
+            >
+              6 chars
             </span>
           </div>
           <RoomCodeInput
@@ -301,7 +391,7 @@ export function JoinCard({
                 if (error) setError("");
               }}
             >
-              Owner (edit &amp; share)
+              Editor (owner)
             </button>
             <button
               type="button"
@@ -319,7 +409,9 @@ export function JoinCard({
 
         <div>
           <div className="field-label">
-            <label htmlFor={keyInputId}>{role === "owner" ? "Owner key" : "Viewer key"}</label>
+            <label htmlFor={keyInputId}>
+              {role === "owner" ? "Owner key" : "Viewer key"}
+            </label>
           </div>
           <div className="secret-wrap">
             <input
@@ -330,7 +422,11 @@ export function JoinCard({
               autoComplete="off"
               spellCheck={false}
               disabled={submitting || disabled}
-              placeholder={role === "owner" ? "43-character owner key" : "43-character viewer key"}
+              placeholder={
+                role === "owner"
+                  ? "22-character owner key"
+                  : "Leave blank if the universe allows public viewing."
+              }
               value={accessKey}
               onChange={(event) => {
                 setAccessKey(event.target.value);
@@ -360,6 +456,15 @@ export function JoinCard({
             {error}
           </div>
         ) : null}
+        {uncertain && onCheckSession ? (
+          <Button
+            type="button"
+            disabled={submitting || disabled}
+            onClick={onCheckSession}
+          >
+            Check current session
+          </Button>
+        ) : null}
 
         <Button
           type="submit"
@@ -367,7 +472,13 @@ export function JoinCard({
           disabled={submitting || disabled}
           style={{ height: "40px", width: "100%", fontSize: "13.5px" }}
         >
-          {submitting ? "Entering…" : confirmed ? "Unlocked" : "Enter Universe"}
+          {submitting
+            ? "Entering…"
+            : confirmed
+              ? "Unlocked"
+              : pendingInvite?.roomCode && role === "viewer"
+                ? "Join as Viewer"
+                : "Enter Universe"}
         </Button>
 
         {formattedSample ? (
@@ -390,14 +501,25 @@ export function JoinCard({
                 {formattedSample}
               </span>
             </span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+              }}
+            >
               {sampleCredentials.ownerKey ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={submitting || disabled}
                   onClick={() => fillSample("owner")}
-                  style={{ height: "24px", padding: "0 7px", fontSize: "11.5px", color: "var(--accent-gold)" }}
+                  style={{
+                    height: "24px",
+                    padding: "0 7px",
+                    fontSize: "11.5px",
+                    color: "var(--accent-gold)",
+                  }}
                 >
                   Fill sample owner
                 </Button>
@@ -408,7 +530,12 @@ export function JoinCard({
                   size="sm"
                   disabled={submitting || disabled}
                   onClick={() => fillSample("viewer")}
-                  style={{ height: "24px", padding: "0 7px", fontSize: "11.5px", color: "var(--accent-sky)" }}
+                  style={{
+                    height: "24px",
+                    padding: "0 7px",
+                    fontSize: "11.5px",
+                    color: "var(--accent-sky)",
+                  }}
                 >
                   Fill sample viewer
                 </Button>
