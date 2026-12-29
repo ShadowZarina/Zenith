@@ -50,6 +50,37 @@ export function permissionsForMode(mode) {
   return { canEdit: false, canManageAccess: false };
 }
 
+export function isLiveWorkspaceMode(mode) {
+  return mode === "owner" || mode === "viewer";
+}
+
+export function evaluateLiveSnapshot(state, { systemId, revision } = {}) {
+  if (!state || !systemId || !(systemId in (state.revisions ?? {}))) {
+    return { outcome: "ignore", reason: "unknown-system" };
+  }
+  if (!Number.isInteger(revision)) {
+    return { outcome: "ignore", reason: "invalid-revision" };
+  }
+  const currentRevision = state.revisions[systemId] ?? 0;
+  const isLoaded = state.systemLoadState?.[systemId] === "loaded";
+  if (isLoaded ? revision <= currentRevision : revision < currentRevision) {
+    return { outcome: "ignore", reason: "stale-revision", currentRevision };
+  }
+  if (state.dirtySystems?.[systemId]) {
+    return {
+      outcome: "conflict",
+      reason: "dirty-draft",
+      baseRevision: currentRevision,
+      currentRevision: revision,
+    };
+  }
+  return {
+    outcome: "apply",
+    currentRevision,
+    nextRevision: revision,
+  };
+}
+
 function sanitizeCanonicalStar(star) {
   const canonical = {
     id: star.id,
@@ -645,6 +676,42 @@ export function workspaceReducer(state, action) {
 
     case "hydrate-system-snapshot": {
       if (!(action.systemId in state.revisions)) return state;
+      if (action.preserveDirty && state.dirtySystems?.[action.systemId]) {
+        return state;
+      }
+      if (
+        typeof action.minRevision === "number"
+        && Number.isInteger(action.revision)
+        && action.revision < action.minRevision
+      ) {
+        return state;
+      }
+      const { graphs: hydrated } = extractGraphsAndColors({ [action.systemId]: action.graph });
+      const hydratedGraph = hydrated[action.systemId];
+      const nextStarColors = applySystemStarColors(
+        state.starColors,
+        state.graphs[action.systemId]?.stars ?? [],
+        action.graph,
+      );
+      return {
+        ...state,
+        graphs: { ...state.graphs, [action.systemId]: hydratedGraph },
+        starColors: nextStarColors,
+        revisions: { ...state.revisions, [action.systemId]: action.revision },
+        systemMeta: { ...state.systemMeta, [action.systemId]: countsFromGraph(hydratedGraph) },
+        systemLoadState: { ...state.systemLoadState, [action.systemId]: "loaded" },
+        systemLoadErrors: { ...state.systemLoadErrors, [action.systemId]: null },
+      };
+    }
+
+    case "apply-live-snapshot": {
+      const decision = evaluateLiveSnapshot(state, {
+        systemId: action.systemId,
+        revision: action.revision,
+      });
+      if (decision.outcome !== "apply") {
+        return state;
+      }
       const { graphs: hydrated } = extractGraphsAndColors({ [action.systemId]: action.graph });
       const hydratedGraph = hydrated[action.systemId];
       const nextStarColors = applySystemStarColors(

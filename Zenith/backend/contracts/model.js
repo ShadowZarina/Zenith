@@ -59,7 +59,7 @@ export function permissionsForRole(role) {
   return { canEdit: role === roles.owner, canManageAccess: role === roles.owner };
 }
 
-function isGrantCurrent(session, universe, now) {
+export function isGrantCurrent(session, universe, now) {
   if (!session || !universe || universe.schemaVersion !== UNIVERSE_SCHEMA_VERSION || universe.state !== universeStates.active || session.universeId !== universe._id) return false;
   if (session.role !== roles.owner && session.role !== roles.viewer) return false;
   const credential = universe.credentials?.[session.role];

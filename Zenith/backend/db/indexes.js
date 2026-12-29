@@ -3,6 +3,20 @@ import { ApiError } from "../contracts/errors.js";
 import { collections } from "../contracts/model.js";
 import { createDatabaseConnection } from "./client.js";
 
+// HTTP requests and WebSocket upgrades share the first successful index check.
+export function createProductDatabase(getDatabase) {
+  let indexesReady;
+  return async function getProductDatabase() {
+    const db = getDatabase();
+    indexesReady ??= requireProductIndexes(db).catch((error) => {
+      indexesReady = undefined;
+      throw error;
+    });
+    await indexesReady;
+    return db;
+  };
+}
+
 // Index creation stays an explicit operator action. A missing or incompatible
 // unique index would make idempotent creation and session lookup unsafe.
 export async function requireProductIndexes(database) {

@@ -1,6 +1,6 @@
 # B6 / P6 — WebSocket live viewing
 
-> **Status:** Proposed slices for review. File ownership is provisional. AFK means an agent can write the assigned changes independently. HITL requires human decisions or supervised checks.
+> **Status:** Locked scope (2026-12-29) — see [implementation-spec.md](implementation-spec.md) for concrete limits (`512` global / `128` per universe / `8` per session / `4,096` byte frames / `60s` idle + auto-pings + `60s` expiry sweep), close codes (`4401` access ended, `4404` universe deleted), Lean B6 scope (Item 4 deferred), and local-bridge-now / DCISM-WSS-in-B7 split. File ownership is provisional. AFK means an agent can write the assigned changes independently. HITL requires human decisions or supervised checks.
 
 ## Phase outcome
 

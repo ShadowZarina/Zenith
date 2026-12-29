@@ -6,7 +6,7 @@ import { completeUniverseDeletion } from "../db/universes.js";
 import { successResponse } from "../http.js";
 import { updateUniverse } from "./repository.js";
 
-export async function markUniverseDeleting(database, request, universeId) {
+export async function markUniverseDeleting(database, request, universeId, onUniverseDeleted) {
   const { universe } = await updateUniverse(database,
     () => requireSession(database, request, { universeId, owner: true }),
     ({ universe }) => {
@@ -26,6 +26,13 @@ export async function markUniverseDeleting(database, request, universeId) {
         },
       };
     });
+  if (onUniverseDeleted) {
+    try {
+      await onUniverseDeleted({ universeId: universe._id });
+    } catch {
+      console.error("Zenith universe deletion notification failed.");
+    }
+  }
   return successResponse({ state: universe.state }, {
     status: 202, headers: { "Set-Cookie": sessionCookie(request) },
   });

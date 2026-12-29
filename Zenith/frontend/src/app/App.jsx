@@ -2,11 +2,17 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import {
   ApiClientError,
+  LIVE_CLOSE_ACCESS_ENDED,
+  LIVE_CLOSE_UNIVERSE_DELETED,
   buildSavePayload,
+  createLiveClient,
   createSeedUniverseRecord,
   createZenithApi,
+  normalizeRoomCode,
+  stripRoomCodeMask,
 } from "../api/index.js";
 import { Button, ToastViewport, useToastManager } from "../components/ui/index.js";
+import { AccessEndedDialog } from "../features/access/AccessEndedDialog.jsx";
 import { CustodyModal, EntryScreen, ViewerJoinDialog } from "../features/access/index.js";
 import { CanvasPrototype } from "../features/canvas-prototype/CanvasPrototype.jsx";
 import { CosmosStage } from "../features/cosmos/index.js";
@@ -31,9 +37,11 @@ import { entryNavigation, getNavigationContext } from "./navigation.js";
 import {
   buildHierarchyFromState,
   createWorkspaceState,
+  evaluateLiveSnapshot,
   getActiveGraph,
   getStarColor,
   getSystemCounts,
+  isLiveWorkspaceMode,
   workspaceReducer,
 } from "./session-state.js";
 
@@ -186,6 +194,312 @@ function cloneSafe(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+export function captureKickOutContext(state, code) {
+  if (!state || !isLiveWorkspaceMode(state.mode)) return null;
+  return {
+    code: code === LIVE_CLOSE_UNIVERSE_DELETED ? LIVE_CLOSE_UNIVERSE_DELETED : LIVE_CLOSE_ACCESS_ENDED,
+    role: state.mode,
+    roomCode: normalizeRoomCode(stripRoomCodeMask(state.universe?.roomCode ?? "")) || "",
+  };
+}
+
+export function createLiveSyncController({
+  liveClient,
+  fetchSystemSnapshot,
+  getState,
+  dispatch,
+  isSaveInFlight = () => false,
+  onSnapshotApplied,
+  onRefreshStateChange,
+  onDirtyConflict,
+  onAccessEnded,
+}) {
+  let disposed = false;
+  let activeSystemId = null;
+  let subscriptionConfirmed = false;
+  let requestSeq = 0;
+
+  const inFlightBySystem = new Map();
+  const announcedRevisionBySystem = new Map();
+  const followUpAttemptedRevisionBySystem = new Map();
+  const deferredAfterSaveSystems = new Map();
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    activeSystemId = null;
+    subscriptionConfirmed = false;
+    inFlightBySystem.clear();
+    deferredAfterSaveSystems.clear();
+    liveClient?.disconnect?.();
+  }
+
+  function handleAccessEnded({ code, reason } = {}) {
+    if (disposed) return;
+    const normalizedCode = code === LIVE_CLOSE_UNIVERSE_DELETED
+      ? LIVE_CLOSE_UNIVERSE_DELETED
+      : LIVE_CLOSE_ACCESS_ENDED;
+    const normalizedReason = normalizedCode === LIVE_CLOSE_UNIVERSE_DELETED
+      ? "universe-deleted"
+      : (reason || "access-ended");
+    dispose();
+    onAccessEnded?.({ code: normalizedCode, reason: normalizedReason });
+  }
+
+  function runFetch(systemId, { source = "live", isCatchUp = false } = {}) {
+    if (disposed || !systemId) return Promise.resolve(null);
+
+    const existing = inFlightBySystem.get(systemId);
+    if (existing && source === "live") {
+      if (isCatchUp) {
+        existing.needsCatchUpRefetch = true;
+      }
+      return existing.promise;
+    }
+
+    const requestId = ++requestSeq;
+    const entry = {
+      requestId,
+      source,
+      needsCatchUpRefetch: false,
+      promise: null,
+    };
+    inFlightBySystem.set(systemId, entry);
+    onRefreshStateChange?.({ systemId, status: "refreshing" });
+
+    const promise = (async () => {
+      try {
+        const snapshot = await fetchSystemSnapshot(systemId);
+        if (disposed || activeSystemId !== systemId) return null;
+        const activeEntry = inFlightBySystem.get(systemId);
+        if (!activeEntry || activeEntry.requestId !== requestId) return null;
+        inFlightBySystem.delete(systemId);
+
+        const currentState = getState();
+        if (!currentState || !isLiveWorkspaceMode(currentState.mode)) return null;
+        if (isSaveInFlight(systemId)) {
+          const prevAnnounced = announcedRevisionBySystem.get(systemId) ?? 0;
+          if (Number.isInteger(snapshot?.revision) && snapshot.revision > prevAnnounced) {
+            announcedRevisionBySystem.set(systemId, snapshot.revision);
+          }
+          const needsCatchUp = isCatchUp || activeEntry.needsCatchUpRefetch;
+          deferredAfterSaveSystems.set(systemId, needsCatchUp || deferredAfterSaveSystems.get(systemId) === true);
+          return null;
+        }
+
+        const decision = evaluateLiveSnapshot(currentState, {
+          systemId,
+          revision: snapshot?.revision,
+        });
+        if (decision.outcome === "apply") {
+          dispatch({
+            type: "apply-live-snapshot",
+            systemId,
+            revision: snapshot.revision,
+            graph: snapshot.graph,
+          });
+          onSnapshotApplied?.({
+            systemId,
+            revision: snapshot.revision,
+            graph: snapshot.graph,
+          });
+        } else if (decision.outcome === "conflict") {
+          onDirtyConflict?.({
+            systemId,
+            baseRevision: decision.baseRevision,
+            currentRevision: snapshot.revision,
+            serverGraph: snapshot.graph,
+          });
+        }
+
+        const highestAnnounced = announcedRevisionBySystem.get(systemId) ?? 0;
+        const lastAttempted = followUpAttemptedRevisionBySystem.get(systemId) ?? 0;
+        const behind = Number.isInteger(snapshot?.revision) && highestAnnounced > snapshot.revision;
+        if (behind && highestAnnounced > lastAttempted) {
+          followUpAttemptedRevisionBySystem.set(systemId, highestAnnounced);
+          void runFetch(systemId, { source: "live" });
+        } else if (activeEntry.needsCatchUpRefetch) {
+          void runFetch(systemId, { source: "live" });
+        } else if (behind || (decision.outcome === "ignore" && snapshot?.revision !== decision.currentRevision)) {
+          // A stale follow-up must leave a retry available without starting an endless loop.
+          onRefreshStateChange?.({ systemId, status: "failed" });
+        } else if (subscriptionConfirmed && decision.outcome !== "conflict") {
+          onRefreshStateChange?.({ systemId, status: "current", revision: snapshot.revision });
+        }
+
+        return snapshot;
+      } catch (error) {
+        if (disposed || activeSystemId !== systemId) return null;
+        const activeEntry = inFlightBySystem.get(systemId);
+        if (!activeEntry || activeEntry.requestId !== requestId) return null;
+        inFlightBySystem.delete(systemId);
+
+        const isUnauthorized = (
+          error instanceof ApiClientError
+          && (error.status === 401 || error.code === "UNAUTHORIZED")
+        ) || error?.status === 401 || error?.code === "UNAUTHORIZED";
+
+        if (isUnauthorized) {
+          handleAccessEnded({ code: LIVE_CLOSE_ACCESS_ENDED, reason: "access-ended" });
+          return null;
+        }
+
+        const currentState = getState();
+        if (activeEntry.needsCatchUpRefetch) {
+          return runFetch(systemId, { isCatchUp: true });
+        }
+        onRefreshStateChange?.({ systemId, status: "failed" });
+        if (currentState && currentState.systemLoadState?.[systemId] !== "loaded") {
+          dispatch({
+            type: "set-system-load-error",
+            systemId,
+            error: {
+              status: error?.status,
+              code: error?.code,
+              message: error?.message || "Could not load this star system.",
+            },
+          });
+        }
+        return null;
+      }
+    })();
+
+    entry.promise = promise;
+    return promise;
+  }
+
+  return {
+    selectSystem(systemId, { force = false } = {}) {
+      if (disposed) return Promise.resolve(null);
+      const nextId = typeof systemId === "string" && systemId.trim().length > 0
+        ? systemId.trim()
+        : null;
+      if (!nextId) {
+        if (activeSystemId) {
+          inFlightBySystem.delete(activeSystemId);
+        }
+        activeSystemId = null;
+        subscriptionConfirmed = false;
+        onRefreshStateChange?.(null);
+        liveClient?.subscribe?.(null);
+        return Promise.resolve(null);
+      }
+      if (nextId === activeSystemId && !force) {
+        return inFlightBySystem.get(nextId)?.promise ?? Promise.resolve(null);
+      }
+      if (activeSystemId && activeSystemId !== nextId) {
+        inFlightBySystem.delete(activeSystemId);
+      }
+
+      activeSystemId = nextId;
+      subscriptionConfirmed = false;
+      // Load immediately while the server authorizes the subscription.
+      liveClient?.subscribe?.(nextId);
+
+      const currentState = getState();
+      if (!currentState || !isLiveWorkspaceMode(currentState.mode)) {
+        return Promise.resolve(null);
+      }
+      if (!currentState.systems?.some((sys) => sys.id === nextId)) {
+        return Promise.resolve(null);
+      }
+
+      const isAlreadyLoaded = currentState.systemLoadState?.[nextId] === "loaded";
+      if (!isAlreadyLoaded) {
+        dispatch({ type: "set-system-loading", systemId: nextId });
+        return runFetch(nextId, { source: force ? "manual-retry" : "open" });
+      }
+      return runFetch(nextId, { source: "live" });
+    },
+
+    handleConnectionLost() {
+      if (disposed) return;
+      subscriptionConfirmed = false;
+      onRefreshStateChange?.(null);
+    },
+
+    handleSubscribed({ universeId, systemId } = {}) {
+      if (disposed) return Promise.resolve(null);
+      const currentState = getState();
+      if (!currentState || !isLiveWorkspaceMode(currentState.mode)) {
+        return Promise.resolve(null);
+      }
+      if (currentState.universe?.id && universeId !== currentState.universe.id) {
+        return Promise.resolve(null);
+      }
+      if (!activeSystemId || systemId !== activeSystemId) {
+        return Promise.resolve(null);
+      }
+      // Even on an open socket, a save can land between the first GET and registration.
+      subscriptionConfirmed = true;
+      return runFetch(systemId, { source: "live", isCatchUp: true });
+    },
+
+    handleSystemUpdated({ universeId, systemId, revision } = {}) {
+      if (disposed) return Promise.resolve(null);
+      const currentState = getState();
+      if (!currentState || !isLiveWorkspaceMode(currentState.mode)) {
+        return Promise.resolve(null);
+      }
+      if (currentState.universe?.id && universeId !== currentState.universe.id) {
+        return Promise.resolve(null);
+      }
+      if (!activeSystemId || systemId !== activeSystemId || !Number.isInteger(revision)) {
+        return Promise.resolve(null);
+      }
+
+      const prevAnnounced = announcedRevisionBySystem.get(systemId) ?? 0;
+      if (revision > prevAnnounced) {
+        announcedRevisionBySystem.set(systemId, revision);
+      }
+
+      if (isSaveInFlight(systemId)) {
+        if (!deferredAfterSaveSystems.has(systemId)) deferredAfterSaveSystems.set(systemId, false);
+        return Promise.resolve(null);
+      }
+
+      const currentRevision = currentState.revisions?.[systemId] ?? 0;
+      const isLoaded = currentState.systemLoadState?.[systemId] === "loaded";
+      if (isLoaded && revision <= currentRevision) {
+        return Promise.resolve(null);
+      }
+      return runFetch(systemId, { source: "live" });
+    },
+
+    handleAccessEnded,
+
+    notifySaveSettled(systemId, observedRevision = null) {
+      if (disposed || !systemId || !deferredAfterSaveSystems.has(systemId)) {
+        return Promise.resolve(null);
+      }
+      const needsCatchUp = deferredAfterSaveSystems.get(systemId);
+      deferredAfterSaveSystems.delete(systemId);
+      if (activeSystemId !== systemId) {
+        return Promise.resolve(null);
+      }
+      const currentState = getState();
+      if (!currentState || !isLiveWorkspaceMode(currentState.mode)) {
+        return Promise.resolve(null);
+      }
+      const stateRevision = currentState.revisions?.[systemId] ?? 0;
+      const currentRevision = Number.isInteger(observedRevision)
+        ? Math.max(stateRevision, observedRevision)
+        : stateRevision;
+      const highestAnnounced = announcedRevisionBySystem.get(systemId) ?? 0;
+      if (needsCatchUp || highestAnnounced > currentRevision) {
+        return runFetch(systemId, { source: "live" });
+      }
+      return Promise.resolve(null);
+    },
+
+    getActiveSystemId() {
+      return activeSystemId;
+    },
+
+    dispose,
+  };
+}
+
 export function App() {
   const toastManager = useToastManager();
   const seedRef = useRef(null);
@@ -226,6 +540,12 @@ export function App() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState("");
   const [viewerAccessOverride, setViewerAccessOverride] = useState(null);
+  const [accessEnded, setAccessEnded] = useState(null);
+  const [liveStatus, setLiveStatus] = useState("idle");
+  const [liveRefresh, setLiveRefresh] = useState(null);
+  const [rejoinPrefill, setRejoinPrefill] = useState(null);
+  const [entryCreateOpen, setEntryCreateOpen] = useState(false);
+  const [entryRecoverOpen, setEntryRecoverOpen] = useState(false);
 
   const shellRef = useRef(null);
   const [mobilePreview, setMobilePreview] = useState(false);
@@ -261,7 +581,8 @@ export function App() {
   const [conflictState, setConflictState] = useState(null);
   const [conflictOpen, setConflictOpen] = useState(false);
   const [conflictBusy, setConflictBusy] = useState(false);
-  const [saveInFlight, setSaveInFlight] = useState(false);
+  const [savingSystemIds, setSavingSystemIds] = useState([]);
+  const saveInFlight = savingSystemIds.length > 0;
   const [saveTick, setSaveTick] = useState(0);
   const [runtimeNotice, setRuntimeNotice] = useState({ session: null, bySystem: {} });
   const mountedRef = useRef(true);
@@ -275,6 +596,21 @@ export function App() {
   const pendingSavesRef = useRef(new Map());
   const systemLoadSeqRef = useRef(new Map());
   const inFlightLoadSystemsRef = useRef(new Map());
+  const liveClientRef = useRef(null);
+  const liveSyncRef = useRef(null);
+  const deletingUniverseRef = useRef(null);
+  const liveConflictNotifiedRef = useRef(new Map());
+
+  const disposeLiveSession = useCallback(() => {
+    const sync = liveSyncRef.current;
+    const client = liveClientRef.current;
+    liveSyncRef.current = null;
+    liveClientRef.current = null;
+    liveConflictNotifiedRef.current.clear();
+    setLiveRefresh(null);
+    sync?.dispose();
+    client?.disconnect();
+  }, []);
 
   const setSessionNotice = useCallback((notice) => {
     setRuntimeNotice((prev) => ({
@@ -338,7 +674,7 @@ export function App() {
     systemLoadSeqRef.current.clear();
     inFlightLoadSystemsRef.current.clear();
     if (mountedRef.current) {
-      setSaveInFlight(false);
+      setSavingSystemIds([]);
     }
   }, [clearSaveTimersAndQueues]);
 
@@ -418,11 +754,13 @@ export function App() {
   const clearPendingInvite = useCallback(() => {
     initialInviteRef.current = null;
     setPendingInvite(null);
+    setRejoinPrefill(null);
     setViewerSwitch(null);
     setJoinError("");
   }, []);
 
   const wipeToEntryWorkspace = useCallback(({ keepResumableSession = false, keepPendingInvite = false } = {}) => {
+    disposeLiveSession();
     const current = stateRef.current;
     if (keepResumableSession && current.mode !== "sandbox" && current.universe?.id) {
       setResumableSession({
@@ -452,6 +790,8 @@ export function App() {
     setConflictBusy(false);
     clearAllNotices();
     setSelection({ type: null, id: null });
+    setConnectRequest(null);
+    setLeftRailMobileOpen(false);
     setPendingCustody(null);
     setPendingEntryResult(null);
     setSharingOpen(false);
@@ -459,7 +799,7 @@ export function App() {
     setLabOpen(false);
     setCreateDialog({ open: false, kind: "star" });
     dispatch({ type: "reset-workspace", seedRecord: createSeedUniverseRecord() });
-  }, [clearAllNotices, clearPendingInvite, resetSaveState]);
+  }, [clearAllNotices, clearPendingInvite, disposeLiveSession, resetSaveState]);
 
   // Sync URL hash (#/u/...) through navigation.js without modifying navigation.js.
   useEffect(() => {
@@ -656,12 +996,13 @@ export function App() {
       mountedRef.current = false;
       bootSeqRef.current += 1;
       sessionGenRef.current += 1;
+      disposeLiveSession();
       clearSaveTimersAndQueues();
       inFlightSystemsRef.current.clear();
       systemLoadSeqRef.current.clear();
       inFlightLoadSystemsRef.current.clear();
     };
-  }, [clearSaveTimersAndQueues]);
+  }, [clearSaveTimersAndQueues, disposeLiveSession]);
 
   const persistSystemGraph = useCallback(async (
     systemId,
@@ -695,8 +1036,9 @@ export function App() {
     const requestId = ++saveSeqRef.current;
 
     inFlightSystemsRef.current.set(systemId, requestId);
-    setSaveInFlight(true);
+    setSavingSystemIds([...inFlightSystemsRef.current.keys()]);
     let result = null;
+    let observedRevision = null;
     let shouldRetryPending = false;
     try {
       const saved = await api.graph.saveSystemGraph({
@@ -716,6 +1058,7 @@ export function App() {
       setConflictState((prev) => (prev?.systemId === systemId ? null : prev));
       clearSystemNotice(systemId);
       result = saved;
+      observedRevision = saved.revision;
       shouldRetryPending = true;
     } catch (error) {
       if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
@@ -737,6 +1080,7 @@ export function App() {
             if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
             serverGraph = latest.graph;
             currentRevision = latest.revision;
+            observedRevision = latest.revision;
           } catch (snapError) {
             if (!mountedRef.current || requestGen !== sessionGenRef.current) return null;
             if (triggerSessionExpiredIfUnauthorized(snapError)) {
@@ -803,7 +1147,14 @@ export function App() {
         inFlightSystemsRef.current.delete(systemId);
       }
       if (mountedRef.current && requestGen === sessionGenRef.current) {
-        setSaveInFlight(inFlightSystemsRef.current.size > 0);
+        setSavingSystemIds([...inFlightSystemsRef.current.keys()]);
+        if (!inFlightSystemsRef.current.has(systemId)) {
+          setTimeout(() => {
+            if (mountedRef.current && requestGen === sessionGenRef.current) {
+              void liveSyncRef.current?.notifySaveSettled(systemId, observedRevision);
+            }
+          }, 0);
+        }
       }
     }
 
@@ -924,6 +1275,9 @@ export function App() {
   }, [api, wipeToEntryWorkspace]);
 
   const handleExploreSandbox = useCallback(() => {
+    disposeLiveSession();
+    setAccessEnded(null);
+    setRejoinPrefill(null);
     bootSeqRef.current += 1;
     resetSaveState();
     setBootError(null);
@@ -1009,6 +1363,8 @@ export function App() {
       }
     }
     setResumableSession(null);
+    setAccessEnded(null);
+    setRejoinPrefill(null);
     setViewerAccessOverride(null);
     setBootError(null);
     setBootRetrying(false);
@@ -1103,25 +1459,196 @@ export function App() {
     }
   }, [api, triggerSessionExpiredIfUnauthorized]);
 
-  useEffect(() => {
-    if (
-      !sessionBootDone
-      || state.mode === "sandbox"
-      || state.navigation.screen !== "system"
-      || !state.navigation.systemId
-    ) {
+  const handleLiveSnapshotApplied = useCallback(({ systemId, graph }) => {
+    liveConflictNotifiedRef.current.delete(systemId);
+    setSelection((prev) => {
+      if (!prev.type || !prev.id) return prev;
+      if (stateRef.current.navigation.systemId !== systemId) return prev;
+      if (prev.type === "star" && !graph?.stars?.some((s) => s.id === prev.id)) {
+        return { type: null, id: null };
+      }
+      if (prev.type === "edge" && !graph?.connections?.some((c) => c.id === prev.id)) {
+        return { type: null, id: null };
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleDirtyLiveConflict = useCallback(({ systemId, baseRevision, currentRevision, serverGraph }) => {
+    const current = stateRef.current;
+    if (!isLiveWorkspaceMode(current.mode) || !current.dirtySystems?.[systemId]) return;
+    cancelSystemSave(systemId);
+    const localGraph = current.graphs[systemId] ?? { stars: [], connections: [] };
+    setConflictState({
+      systemId,
+      systemName: current.systems.find((s) => s.id === systemId)?.name ?? "Star system",
+      baseRevision,
+      currentRevision,
+      localGraph: cloneSafe(localGraph),
+      localStarColors: pickStarColorsForGraph(localGraph, current.starColors),
+      localEditVersion: current.editVersions?.[systemId] ?? 0,
+      serverGraph: serverGraph ? cloneSafe(serverGraph) : null,
+      serverFetchFailed: !serverGraph,
+    });
+    // A lost PUT response needs explicit reconciliation even if its own echo arrives.
+    setRuntimeNotice((prev) => {
+      if (prev.bySystem[systemId]?.backendState === "lost") return prev;
+      return {
+        ...prev,
+        bySystem: { ...prev.bySystem, [systemId]: { backendState: "conflict", currentRevision } },
+      };
+    });
+    if (liveConflictNotifiedRef.current.get(systemId) !== currentRevision) {
+      liveConflictNotifiedRef.current.set(systemId, currentRevision);
+      notify(
+        `A newer committed revision (rev ${currentRevision}) exists on the server. Your unsaved draft is preserved.`,
+        "warn",
+      );
+    }
+  }, [cancelSystemSave, notify]);
+
+  const handleLiveAccessEnded = useCallback(({ code } = {}) => {
+    const deletion = deletingUniverseRef.current;
+    const ownDeletion = code === LIVE_CLOSE_UNIVERSE_DELETED && deletion?.generation === sessionGenRef.current;
+    const captured = captureKickOutContext(stateRef.current, code);
+    if (!captured) {
+      disposeLiveSession();
       return;
     }
-    if (state.systemLoadState?.[state.navigation.systemId] === "idle") {
-      ensureSystemLoaded(state.navigation.systemId);
+    disposeLiveSession();
+    clearWarpTimers();
+    setWarp({ phase: "idle", direction: null, origin: null });
+    clearWindowHash();
+    wipeToEntryWorkspace({ keepResumableSession: false, keepPendingInvite: false });
+    setEntryCreateOpen(false);
+    setEntryRecoverOpen(false);
+    setSessionBootDone(true);
+    if (ownDeletion) {
+      // The committed deletion can close the socket before the DELETE response arrives.
+      deletion.confirmed = true;
+      notify("Universe marked for deletion.", "warn");
+    } else {
+      setAccessEnded(captured);
+    }
+  }, [clearWarpTimers, disposeLiveSession, notify, wipeToEntryWorkspace]);
+
+  const handleAccessEndedBackToEntry = useCallback(() => {
+    setAccessEnded(null);
+    setRejoinPrefill(null);
+  }, []);
+
+  const handleAccessEndedJoinAgain = useCallback((prefill) => {
+    const roomCode = normalizeRoomCode(stripRoomCodeMask(prefill?.roomCode ?? "")) || "";
+    const role = prefill?.role === "owner" ? "owner" : "viewer";
+    setAccessEnded(null);
+    setEntryCreateOpen(false);
+    setEntryRecoverOpen(false);
+    setLabOpen(false);
+    clearWindowHash();
+    if (roomCode) setRejoinPrefill({ roomCode, role });
+  }, []);
+
+  const liveCallbacksRef = useRef({
+    onSnapshotApplied: handleLiveSnapshotApplied,
+    onDirtyConflict: handleDirtyLiveConflict,
+    onAccessEnded: handleLiveAccessEnded,
+  });
+  liveCallbacksRef.current = {
+    onSnapshotApplied: handleLiveSnapshotApplied,
+    onDirtyConflict: handleDirtyLiveConflict,
+    onAccessEnded: handleLiveAccessEnded,
+  };
+
+  const retrySystemLoad = useCallback((systemId) => {
+    if (!systemId) return;
+    if (liveSyncRef.current) {
+      void liveSyncRef.current.selectSystem(systemId, { force: true });
+      return;
+    }
+    void ensureSystemLoaded(systemId, { force: true });
+  }, [ensureSystemLoaded]);
+
+  useEffect(() => {
+    if (!sessionBootDone || !isLiveWorkspaceMode(state.mode) || !state.universe?.id) {
+      disposeLiveSession();
+      return undefined;
+    }
+
+    let syncController = null;
+    const client = createLiveClient({
+      universeId: state.universe.id,
+      onStatusChange(status) {
+        if (status !== "connected") syncController?.handleConnectionLost();
+        setLiveStatus(status);
+      },
+      async isSessionCurrent() {
+        const current = await api.access.getCurrentSession();
+        return current?.universe?.id === state.universe.id && current.role === state.mode;
+      },
+      onError() {
+        syncController?.handleConnectionLost();
+        setLiveStatus("disconnected");
+      },
+      onSubscribed(event) {
+        setLiveStatus("connected");
+        void syncController?.handleSubscribed(event);
+      },
+      onSystemUpdated(event) {
+        void syncController?.handleSystemUpdated(event);
+      },
+      onAccessEnded(event) {
+        syncController?.handleAccessEnded(event);
+      },
+    });
+
+    syncController = createLiveSyncController({
+      liveClient: client,
+      fetchSystemSnapshot: (sysId) => api.graph.getSystemSnapshot(sysId),
+      getState: () => stateRef.current,
+      dispatch,
+      isSaveInFlight: (sysId) => inFlightSystemsRef.current.has(sysId),
+      onRefreshStateChange: setLiveRefresh,
+      onSnapshotApplied: (payload) => liveCallbacksRef.current.onSnapshotApplied(payload),
+      onDirtyConflict: (payload) => liveCallbacksRef.current.onDirtyConflict(payload),
+      onAccessEnded: (payload) => liveCallbacksRef.current.onAccessEnded(payload),
+    });
+
+    liveClientRef.current = client;
+    liveSyncRef.current = syncController;
+    client.connect();
+
+    const currentNav = stateRef.current.navigation;
+    if (currentNav.screen === "system" && currentNav.systemId) {
+      void syncController.selectSystem(currentNav.systemId);
+    }
+
+    return () => {
+      if (liveSyncRef.current === syncController) {
+        liveSyncRef.current = null;
+      }
+      if (liveClientRef.current === client) {
+        liveClientRef.current = null;
+      }
+      syncController.dispose();
+      client.disconnect();
+    };
+  }, [api, disposeLiveSession, sessionBootDone, state.mode, state.universe?.id]);
+
+  useEffect(() => {
+    if (!sessionBootDone || !isLiveWorkspaceMode(state.mode)) return;
+    const syncController = liveSyncRef.current;
+    if (!syncController) return;
+    if (state.navigation.screen === "system" && state.navigation.systemId) {
+      void syncController.selectSystem(state.navigation.systemId);
+    } else {
+      void syncController.selectSystem(null);
     }
   }, [
-    ensureSystemLoaded,
     sessionBootDone,
     state.mode,
+    state.universe?.id,
     state.navigation.screen,
     state.navigation.systemId,
-    state.systemLoadState,
   ]);
 
   const runSessionBoot = useCallback(async ({ initialHash = "" } = {}) => {
@@ -1560,6 +2087,19 @@ export function App() {
           serverFetchFailed: false,
         });
       }
+    } else if (
+      isLiveWorkspaceMode(stateRef.current.mode)
+      && stateRef.current.dirtySystems?.[conflictState.systemId]
+    ) {
+      const current = stateRef.current;
+      const latestLocal = current.graphs[conflictState.systemId] ?? { stars: [], connections: [] };
+      setConflictState((prev) => (prev ? {
+        ...prev,
+        baseRevision: current.revisions[prev.systemId] ?? prev.baseRevision,
+        localGraph: cloneSafe(latestLocal),
+        localStarColors: pickStarColorsForGraph(latestLocal, current.starColors),
+        localEditVersion: current.editVersions?.[prev.systemId] ?? prev.localEditVersion,
+      } : prev));
     }
     setConflictOpen(true);
   }, [activeGraph, activeRevision, activeSystem, conflictState]);
@@ -1767,6 +2307,8 @@ export function App() {
     const currentUniverseId = stateRef.current.universe?.id;
     if (!currentUniverseId) return;
     const requestGen = sessionGenRef.current;
+    const deletion = { generation: requestGen, confirmed: false };
+    deletingUniverseRef.current = deletion;
     try {
       await api.access.deleteUniverse(currentUniverseId);
       if (!mountedRef.current || requestGen !== sessionGenRef.current) return;
@@ -1774,10 +2316,13 @@ export function App() {
       setSessionBootDone(true);
       notify("Universe marked for deletion (202).", "warn");
     } catch (error) {
+      if (deletion.confirmed) return;
       if (mountedRef.current && requestGen === sessionGenRef.current) {
         triggerSessionExpiredIfUnauthorized(error);
       }
       throw error;
+    } finally {
+      if (deletingUniverseRef.current === deletion) deletingUniverseRef.current = null;
     }
   }, [api, notify, triggerSessionExpiredIfUnauthorized, wipeToEntryWorkspace]);
 
@@ -1870,6 +2415,11 @@ export function App() {
   const isActiveSystemLoaded = !activeSystem
     || !isLiveMode
     || activeSystemLoadState === "loaded";
+  const isActiveSystemSaving = Boolean(activeSystem && savingSystemIds.includes(activeSystem.id));
+  const activeRefresh = activeSystem && liveRefresh?.systemId === activeSystem.id ? liveRefresh : null;
+  const isGraphCurrent = isActiveSystemLoaded
+    && activeRefresh?.status === "current"
+    && activeRefresh.revision === activeRevision;
   const effectiveCanEdit = canEdit && (canvasLevel !== "system" || isActiveSystemLoaded);
   const hasUnsavedChanges = useMemo(
     () => Object.values(state.dirtySystems ?? {}).some(Boolean),
@@ -1936,7 +2486,7 @@ export function App() {
     && (activeSystemLoadState === "idle" || activeSystemLoadState === "loading" || activeSystemLoadState === "error"),
   );
   const effectiveBackendState = activeBackendState === "ready"
-    && (saveInFlight || (showSystemLoadOverlay && activeSystemLoadState !== "error"))
+    && (isActiveSystemSaving || (showSystemLoadOverlay && activeSystemLoadState !== "error"))
     ? "loading"
     : activeBackendState;
 
@@ -1993,7 +2543,7 @@ export function App() {
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => ensureSystemLoaded(activeSystem.id, { force: true })}
+                onClick={() => retrySystemLoad(activeSystem.id)}
               >
                 <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
                 <span>Retry</span>
@@ -2050,7 +2600,12 @@ export function App() {
             onResumeSession={handleResumeSession}
             onCheckSession={handleCheckSession}
             pendingInvite={pendingInvite}
+            rejoinPrefill={rejoinPrefill}
             onClearInvite={clearPendingInvite}
+            createOpen={entryCreateOpen}
+            onCreateOpenChange={setEntryCreateOpen}
+            recoverOpen={entryRecoverOpen}
+            onRecoverOpenChange={setEntryRecoverOpen}
             sampleCredentials={null}
             bootError={bootError}
             bootRetrying={bootRetrying}
@@ -2081,6 +2636,13 @@ export function App() {
               errorCode={activeErrorCode}
               limitMode={activeLimitMode}
               mode={state.mode}
+              liveStatus={isLiveMode ? liveStatus : "idle"}
+              isGraphCurrent={isGraphCurrent}
+              isSaving={isActiveSystemSaving}
+              refreshFailed={activeRefresh?.status === "failed"}
+              onRetryLiveRefresh={activeRefresh?.status === "failed" && isActiveSystemLoaded
+                ? () => retrySystemLoad(activeSystem.id)
+                : undefined}
               activeRevision={activeRevision}
               isDirty={activeIsDirty}
               universe={universe}
@@ -2418,6 +2980,13 @@ export function App() {
                 : error?.message || "Could not join this universe.");
             }
           }}
+        />
+
+        <AccessEndedDialog
+          notice={accessEnded}
+          onBackToEntry={handleAccessEndedBackToEntry}
+          onJoinAgain={handleAccessEndedJoinAgain}
+          portalContainer={portalContainer}
         />
 
         <ToastViewport container={portalContainer} />

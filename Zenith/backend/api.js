@@ -1,7 +1,7 @@
 import { ApiError } from "./contracts/errors.js";
 import { isDomainId } from "./contracts/model.js";
 import { createRequestHandler, errorResponse } from "./http.js";
-import { requireProductIndexes } from "./db/indexes.js";
+import { createProductDatabase } from "./db/indexes.js";
 import { createRequestSecurity } from "./access/request-security.js";
 import { joinUniverse } from "./access/join.js";
 import { logoutSession } from "./access/logout.js";
@@ -19,19 +19,17 @@ function methodNotAllowed(allow) {
   return errorResponse(new ApiError("METHOD_NOT_ALLOWED"), { Allow: allow });
 }
 
-export function createApiHandler({ allowedOrigins, isDatabaseReady, getDatabase, onSystemUpdated }) {
+export function createApiHandler({
+  allowedOrigins,
+  isDatabaseReady,
+  getDatabase,
+  getProductDatabase: database = createProductDatabase(getDatabase),
+  onSystemUpdated,
+  onSessionClosed,
+  onAccessChanged,
+  onUniverseDeleted,
+}) {
   const security = createRequestSecurity({ allowedOrigins });
-  let indexesReady;
-
-  async function database() {
-    const db = getDatabase();
-    indexesReady ??= requireProductIndexes(db).catch((error) => {
-      indexesReady = undefined;
-      throw error;
-    });
-    await indexesReady;
-    return db;
-  }
 
   async function handleProductRequest(request, pathname, peerAddress) {
     const { method } = request;
@@ -41,7 +39,7 @@ export function createApiHandler({ allowedOrigins, isDatabaseReady, getDatabase,
     }
     if (pathname === "/api/universes/recovery") {
       if (method !== "POST") return methodNotAllowed("POST");
-      return security.recover(request, peerAddress, async (input) => recoverUniverse(await database(), request, input));
+      return security.recover(request, peerAddress, async (input) => recoverUniverse(await database(), request, input, onAccessChanged));
     }
     if (pathname === "/api/sessions") {
       if (method !== "POST") return methodNotAllowed("POST");
@@ -51,7 +49,7 @@ export function createApiHandler({ allowedOrigins, isDatabaseReady, getDatabase,
       if (method === "GET") return readCurrentSession(await database(), request);
       if (method !== "DELETE") return methodNotAllowed("GET, DELETE");
       security.requireBodylessMutation(request);
-      return logoutSession(await database(), request);
+      return logoutSession(await database(), request, onSessionClosed);
     }
 
     const galaxy = /^\/api\/universes\/([^/]+)\/galaxies$/.exec(pathname);
@@ -81,14 +79,14 @@ export function createApiHandler({ allowedOrigins, isDatabaseReady, getDatabase,
     if (sharing && isDomainId(sharing[1])) {
       if (method !== "POST") return methodNotAllowed("POST");
       security.requireMutation(request);
-      return changeViewerAccess(await database(), request, sharing[1]);
+      return changeViewerAccess(await database(), request, sharing[1], onAccessChanged);
     }
     const match = /^\/api\/universes\/([^/]+)$/.exec(pathname);
     if (match && isDomainId(match[1])) {
       if (method === "GET") return readUniverse(await database(), request, match[1]);
       if (method !== "DELETE") return methodNotAllowed("GET, DELETE");
       security.requireBodylessMutation(request);
-      return markUniverseDeleting(await database(), request, match[1]);
+      return markUniverseDeleting(await database(), request, match[1], onUniverseDeleted);
     }
     throw new ApiError("NOT_FOUND");
   }

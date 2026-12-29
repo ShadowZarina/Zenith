@@ -1,7 +1,10 @@
 import { ConfigurationError, readConfig } from "./config.js";
 import { createDatabaseConnection } from "./db/client.js";
+import { createProductDatabase } from "./db/indexes.js";
 import { createApiHandler } from "./api.js";
-import { errorResponse, MAX_JSON_BYTES } from "./http.js";
+import { errorResponse, logServerError, MAX_JSON_BYTES } from "./http.js";
+import { WS_CLOSE_CODES, WS_CLOSE_REASONS } from "./live/constants.js";
+import { createLiveHub } from "./live/hub.js";
 import { startDeletionWorker } from "./universes/deletion-service.js";
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -22,19 +25,72 @@ export async function withShutdownTimeout(promise, timeoutMs = DEFAULT_SHUTDOWN_
 
 export async function startServer(config = readConfig(), { shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS } = {}) {
   const connection = createDatabaseConnection(config.database);
+  const getProductDatabase = createProductDatabase(connection.getDatabase);
+  const liveHub = createLiveHub({
+    allowedOrigins: config.allowedOrigins,
+    getDatabase: connection.getDatabase,
+    getProductDatabase,
+    isDatabaseReady: connection.isReady,
+  });
   let server;
   try {
     const handle = createApiHandler({
       allowedOrigins: config.allowedOrigins,
-      getDatabase: connection.getDatabase,
+      getProductDatabase,
       isDatabaseReady: connection.isReady,
+      onSystemUpdated: (event) => liveHub.onSystemUpdated(event),
+      onSessionClosed: ({ sessionId }) => {
+        try {
+          liveHub.closeSession(sessionId);
+        } catch {
+          console.error("Zenith session close notification failed.");
+        }
+      },
+      onAccessChanged: (event) => {
+        try {
+          if (event.type === "viewer_access") {
+            liveHub.closeViewerSessions(event.universeId);
+          } else if (event.type === "recovery") {
+            liveHub.closeOwnerSessionsBelowVersion(event.universeId, event.minCredentialVersion);
+          }
+        } catch {
+          console.error("Zenith access change notification failed.");
+        }
+      },
+      onUniverseDeleted: ({ universeId }) => {
+        try {
+          liveHub.closeUniverse(
+            universeId,
+            WS_CLOSE_CODES.UNIVERSE_DELETED,
+            WS_CLOSE_REASONS.UNIVERSE_DELETED,
+          );
+        } catch {
+          console.error("Zenith universe deletion notification failed.");
+        }
+      },
     });
     server = Bun.serve({
       hostname: config.hostname,
       port: config.port,
       development: false,
       maxRequestBodySize: MAX_JSON_BYTES,
-      fetch: (request, server) => handle(request, server.requestIP(request)?.address),
+      websocket: liveHub.websocket,
+      fetch: async (request, server) => {
+        let pathname;
+        try {
+          ({ pathname } = new URL(request.url));
+        } catch (error) {
+          return errorResponse(logServerError(request.method, error));
+        }
+        if (pathname === "/api/live") {
+          try {
+            return await liveHub.upgrade(request, server);
+          } catch (error) {
+            return errorResponse(logServerError(request.method, error));
+          }
+        }
+        return handle(request, server.requestIP(request)?.address);
+      },
       error: (error) => errorResponse(error),
     });
   } catch {
@@ -43,10 +99,13 @@ export async function startServer(config = readConfig(), { shutdownTimeoutMs = D
   }
 
   const stopCleanup = startDeletionWorker(connection.getDatabase());
+  const stopExpirySweep = liveHub.startExpirySweep();
   let stopping;
   function stop() {
     stopping ??= (async () => {
       try {
+        stopExpirySweep();
+        liveHub.closeAll();
         await withShutdownTimeout(server.stop(), shutdownTimeoutMs);
       } finally {
         try {

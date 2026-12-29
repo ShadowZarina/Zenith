@@ -4,7 +4,7 @@ const frontend = fileURLToPath(new URL("../Zenith/frontend/", import.meta.url));
 const backend = fileURLToPath(new URL("../Zenith/backend/", import.meta.url));
 export const frontendTest = { cwd: frontend, args: ["--no-env-file", "test", "src/api", "src/app", "src/features", "scripts"] };
 export const backendTest = { cwd: backend, args: [
-  "--no-env-file", "test", "config.test.js", "http.test.js", "./api.test.js", "server.test.js", "contracts", "graph",
+  "--no-env-file", "test", "config.test.js", "http.test.js", "./api.test.js", "server.test.js", "contracts", "graph", "live",
   "access/credentials.test.js", "access/rate-limit.test.js", "access/request-security.test.js",
   "access/session-service.test.js", "access/authorization.test.js",
   "access/join.test.js", "access/logout.test.js", "universes/create.test.js", "universes/read.test.js",

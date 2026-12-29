@@ -204,6 +204,15 @@ Reject unknown fields at every graph/save level, including React Flow transient 
 
 `GET /api/live` upgrades to a WebSocket only after exact allowed origin and current session verification via the cookie. No credentials in query strings or frame payloads. The shared single-process backend may maintain subscriber sets scoped to universe and system. An authorized client sends `{ "type": "subscribe", "systemId": "school-general" }`; verify current session, resource membership and read permission. Reply `{ "type": "subscribed", "universeId": "demo-universe", "systemId": "school-general" }`. A new subscription replaces the previous system subscription for that socket. Reject malformed/unauthorized frames without revealing private data; use the common error object in `{ type: "error", error: { code, message } }`. B6 defines bounded payload and connection limits.
 
+The [B6 implementation spec](../b6-live-viewing/implementation-spec.md) defines the wire format and limits. HTTP product requests and upgrades share the product index check. A missing index blocks access with `503` until a later check succeeds.
+
+| Limit or outcome | Behavior |
+| --- | --- |
+| Connections | 512 per process, 128 per universe, 8 per browser session. Reject excess upgrades with `429` and `Retry-After: 5`. If the limit is reached between upgrade and registration, close with `1013` (Server busy). |
+| Payload and liveness | 4,096 bytes per message, 60 seconds of idle time with automatic pings, and a separate 60-second session expiry sweep. |
+| Access ends | `4401` (Access ended) or `4404` (Universe deleted) stops retries and clears private workspace state. A live snapshot `401` follows the `4401` path. |
+| Temporary failure | Retry after 1, 2, 4, 8 and 15 seconds with ±20% jitter and a hard 15-second ceiling. A failed handshake can hide a `401`, so check the current HTTP session on disconnect. A failed session check leaves the retry scheduled. |
+
 After an acknowledged revision commit emit `systemUpdatedEvent(universeId, systemId, revision)`:
 
 ```json
@@ -211,6 +220,8 @@ After an acknowledged revision commit emit `systemUpdatedEvent(universeId, syste
 ```
 
 Keep events scoped to authorized subscribers and revalidate session expiry, revocation, credential version and active universe before delivering. Close affected sockets on logout, rotation/recovery or deletion; close expired sockets even if idle. Never deliver graph data on the socket, publish on a failed save, or allow a viewer to mutate from a frame. Client subscribes before refreshing the authorized GET snapshot, reconciles any announced newer revision during the fetch, refetches on reconnect, and ignores stale responses. The committed graph remains authoritative. No simultaneous editing or cross-instance event delivery in this release.
+
+Sending `subscribe` starts authorization. The client can load the graph immediately, then refreshes on every matching `subscribed` acknowledgement to cover commits before registration. An acknowledgement and a newer revision during the same GET share one follow-up. If delivery drops or the grant lookup fails after a commit, close affected sockets with `1011` so they can resubscribe and catch up. A failed refresh of a loaded graph keeps the last snapshot visible with a retry action.
 
 ## 8. Indexes and isolated fixtures
 

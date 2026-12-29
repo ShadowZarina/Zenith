@@ -37,6 +37,24 @@ function getSimTagClass(backendState) {
   return "sim-tag";
 }
 
+export function getLiveStatusLabel({
+  mode, activeSystem, backendState, liveStatus, isGraphCurrent, isSaving, isDirty, refreshFailed,
+}) {
+  if (mode === "sandbox") return null;
+  if (backendState === "conflict") return "Conflict";
+  if (backendState === "lost") return "Check save";
+  if (backendState === "limit") return "Limit reached";
+  if (backendState === "error") return "Error";
+  if (liveStatus === "reconnecting" || liveStatus === "disconnected" || refreshFailed) {
+    return "Live paused";
+  }
+  if (!activeSystem) return null;
+  if (isSaving) return "Saving…";
+  if (isDirty) return "Unsaved";
+  if (mode === "owner") return backendState === "loading" ? "Loading…" : "Saved";
+  return liveStatus === "connected" && isGraphCurrent ? "Up to date" : "Refreshing…";
+}
+
 function getHealthStatusText(health, backendState, errorCode) {
   if (backendState === "error" && errorCode === "503") return "degraded (503)";
   if (health?.status === "degraded") return `degraded (${health.httpStatus ?? 503})`;
@@ -60,6 +78,11 @@ export function Topbar({
   errorCode = "503",
   limitMode = "409",
   mode = "sandbox",
+  liveStatus = "idle",
+  isGraphCurrent = false,
+  isSaving = false,
+  refreshFailed = false,
+  onRetryLiveRefresh,
   activeRevision = 0,
   isDirty = false,
   universe = null,
@@ -81,7 +104,16 @@ export function Topbar({
       : "Entry";
 
   const roleLabel = ROLE_LABELS[mode] ?? "Sandbox";
-  const dotTone = getStatusDotTone({ backendState, health, isDirty });
+  const liveLabel = getLiveStatusLabel({
+    mode, activeSystem, backendState, liveStatus, isGraphCurrent, isSaving, isDirty, refreshFailed,
+  });
+  const livePaused = liveStatus === "reconnecting" || liveStatus === "disconnected" || refreshFailed;
+  const refreshing = mode === "viewer" && activeSystem && (liveStatus !== "connected" || !isGraphCurrent);
+  const dotTone = getStatusDotTone({
+    backendState: refreshing && backendState === "ready" ? "loading" : backendState,
+    health,
+    isDirty,
+  });
   const healthStatusText = getHealthStatusText(health, backendState, errorCode);
   const isHealthHealthy = health?.status === "ready" && !(backendState === "error" && errorCode === "503");
 
@@ -253,20 +285,25 @@ export function Topbar({
           <div className="status-strip" role="group" aria-label="Session and sync status">
             <PopoverTrigger
               className="status-seg"
-              aria-label="View API health and sync details"
+              aria-label={liveLabel ? `${roleLabel}, ${liveLabel}. View sync details` : "View API health and sync details"}
             >
-              <span className={`pill-dot ${dotTone}`} aria-hidden="true" />
-              <span>{roleLabel}</span>
+              <span className={`pill-dot ${livePaused ? "amber" : dotTone}`} aria-hidden="true" />
+              <span className={liveLabel ? "hide-mobile" : undefined}>{roleLabel}</span>
+              {liveLabel ? (
+                <span role="status" style={{ color: livePaused ? "var(--accent-amber)" : undefined }}>
+                  {liveLabel}
+                </span>
+              ) : null}
               <span className="hide-mobile" style={{ color: "var(--border-strong)" }} aria-hidden="true">|</span>
               <span className="mono hide-mobile" style={{ fontSize: 11.5 }}>
                 rev {activeRevision}
               </span>
-              {isDirty ? (
+              {mode === "sandbox" && isDirty ? (
                 <span className="hide-mobile" style={{ fontSize: 11, color: "var(--accent-amber)" }}>
                   unsaved
                 </span>
               ) : null}
-              {backendState !== "ready" ? (
+              {mode === "sandbox" && backendState !== "ready" ? (
                 <span className={getSimTagClass(backendState)}>
                   Sim · {simShort}
                 </span>
@@ -282,6 +319,11 @@ export function Topbar({
           >
             <PopoverTitle>/api/health &amp; Sync</PopoverTitle>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }}>
+              {liveStatus === "reconnecting" ? <span>Reconnecting to live updates…</span> : null}
+              {liveStatus === "disconnected" ? <span>Live updates paused. Check the connection.</span> : null}
+              {onRetryLiveRefresh ? (
+                <Button size="sm" onClick={onRetryLiveRefresh}>Retry graph refresh</Button>
+              ) : null}
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                 <span style={{ color: "var(--ink-muted)" }}>API Status</span>
                 <span
@@ -303,16 +345,20 @@ export function Topbar({
                     : (typeof health?.latencyMs === "number" ? `${health.latencyMs} ms` : "—")}
                 </span>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--ink-muted)" }}>Active rev</span>
-                <span className="mono">
-                  rev {activeRevision}{isDirty ? " (unsaved)" : ""}
-                </span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--ink-muted)" }}>Simulated state</span>
-                <span className="mono">{simShort}</span>
-              </div>
+              {activeSystem ? (
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ color: "var(--ink-muted)" }}>Active rev</span>
+                  <span className="mono">
+                    rev {activeRevision}{isDirty ? " (unsaved)" : ""}
+                  </span>
+                </div>
+              ) : null}
+              {mode === "sandbox" || liveLabel ? (
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ color: "var(--ink-muted)" }}>{mode === "sandbox" ? "Simulated state" : "Sync"}</span>
+                  <span className="mono">{mode === "sandbox" ? simShort : liveLabel}</span>
+                </div>
+              ) : null}
               <div className="pop-sep" style={{ margin: "4px 0" }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <span style={{ color: "var(--ink-muted)" }}>Role</span>

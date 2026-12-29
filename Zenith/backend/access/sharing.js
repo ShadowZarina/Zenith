@@ -5,7 +5,7 @@ import { updateUniverse } from "../universes/repository.js";
 import { requireSession } from "./authorization.js";
 import { hasFields, replaceViewerCredential } from "./credentials.js";
 
-export async function changeViewerAccess(database, request, universeId) {
+export async function changeViewerAccess(database, request, universeId, onAccessChanged) {
   const body = await readJson(request, 1024);
   if (!hasFields(body, "role", "action") || body.role !== roles.viewer
     || !["rotate", "revoke", "public"].includes(body.action)) throw new ApiError("INVALID_REQUEST");
@@ -22,5 +22,17 @@ export async function changeViewerAccess(database, request, universeId) {
       candidate.sessions = currentSessionGrants(candidate);
       return { candidate, result: { role: roles.viewer, action: body.action, viewerAccess, ...issuance } };
     });
+  if (onAccessChanged) {
+    try {
+      await onAccessChanged({
+        type: "viewer_access",
+        universeId,
+        role: roles.viewer,
+        viewerAccess: result.viewerAccess,
+      });
+    } catch {
+      console.error("Zenith access change notification failed.");
+    }
+  }
   return successResponse(result);
 }

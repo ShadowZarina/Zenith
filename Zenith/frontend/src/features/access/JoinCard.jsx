@@ -206,6 +206,7 @@ export function JoinCard({
   sampleCredentials = null,
   disabled = false,
   pendingInvite = null,
+  rejoinPrefill = null,
   onClearInvite,
 }) {
   const idPrefix = useId();
@@ -229,13 +230,16 @@ export function JoinCard({
   const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
-    if (!pendingInvite?.roomCode) return;
-    setRole("viewer");
-    setSegments(splitRoomCode(pendingInvite.roomCode));
-    setAccessKey(pendingInvite.viewerKey || "");
+    const prefill = pendingInvite ?? rejoinPrefill;
+    if (!prefill?.roomCode) return;
+    setRole(pendingInvite ? "viewer" : prefill.role);
+    setSegments(splitRoomCode(prefill.roomCode));
+    setAccessKey(pendingInvite?.viewerKey || "");
+    setRevealKey(false);
     setError("");
     setUncertain(false);
-  }, [pendingInvite]);
+    if (!pendingInvite) keyInputRef.current?.focus();
+  }, [pendingInvite, rejoinPrefill]);
 
   useEffect(() => {
     return () => {

@@ -39,6 +39,7 @@ export function EntryScreen({
   onResumeSession,
   onCheckSession,
   pendingInvite = null,
+  rejoinPrefill = null,
   onClearInvite,
   createOpen: controlledCreateOpen,
   onCreateOpenChange,
@@ -176,6 +177,7 @@ export function EntryScreen({
           disabled={bootRetrying || joining}
           sampleCredentials={sampleCredentials}
           pendingInvite={pendingInvite}
+          rejoinPrefill={rejoinPrefill}
           onClearInvite={onClearInvite}
         />
 

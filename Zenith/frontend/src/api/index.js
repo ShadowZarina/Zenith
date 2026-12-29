@@ -17,6 +17,13 @@ import {
   stripRoomCodeMask,
 } from "./limits.js";
 import { createLiveApi } from "./http-client.js";
+import {
+  LIVE_CLOSE_ACCESS_ENDED,
+  LIVE_CLOSE_UNIVERSE_DELETED,
+  computeReconnectDelay,
+  createLiveClient,
+  resolveLiveWebSocketUrl,
+} from "./live-client.js";
 import { createSeedUniverseRecord } from "./seed-data.js";
 import { ApiClientError, LAB_STATES, STAR_COLORS, STAR_COLOR_HEX } from "./types.js";
 
@@ -89,6 +96,11 @@ export {
   buildSavePayload,
   createSeedUniverseRecord,
   createLiveApi,
+  createLiveClient,
+  computeReconnectDelay,
+  resolveLiveWebSocketUrl,
+  LIVE_CLOSE_ACCESS_ENDED,
+  LIVE_CLOSE_UNIVERSE_DELETED,
   checkApiHealth,
   createJsonRequest,
 };
