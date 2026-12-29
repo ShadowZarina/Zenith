@@ -70,8 +70,9 @@ Close expired sockets even when idle. Handle logout, rotation, recovery and dele
 
 **Acceptance criteria**
 
-- [ ] Logging out one session leaves unrelated sessions connected. Rotation and recovery invalidate only the affected roles.
+- [ ] Logging out one session leaves unrelated sessions connected. Rotation, switching to public read-only, and recovery invalidate only the affected roles.
 - [ ] Deletion closes every socket for that universe. Expiry prevents further delivery even when no edit occurs.
+- [ ] Close codes/reasons distinguish authorization termination cleanly (without leaking secrets or room existence) so P6-F.1 can show the instant access-ended modal instead of retrying blindly.
 - [ ] Repeated disconnect and shutdown leave no stale subscriptions or timers.
 
 **Verification after approval** — Advance a fake clock and invalidate grants while an event is pending. Check unrelated sessions and the registry after each change.
@@ -96,11 +97,16 @@ Forward `/api/live` through the staging API tunnel on port 4300. Preserve the br
 
 Subscribe before fetching the latest authorized snapshot. Track the highest announced revision for the active system. Refetch when a newer event arrives during a load. Reconnect with bounded backoff and stop on authorization failure.
 
+**Key UX expectations (emphasized from B5 staging tests)**
+
+- **No manual reload for viewers:** Committed owner edits arrive over `/api/live` as `system.updated` revision pings and automatically refetch the active system snapshot so viewers see updates without refreshing the page.
+- **Instant kick-out modal on revoked / rotated / deleted access:** When the server closes a socket for logout, viewer key rotation, switching to public read-only, revocation, or universe deletion (or on an authorization failure during reload), stop reconnect retries immediately, wipe private cached state, return to Entry, and show a clear modal explaining: *"Your viewer access ended — it was rotated, revoked, or changed by the Editor (owner)."* (or a matching message when the universe was deleted). Do not leave stale graph content visible behind the modal.
+
 **Acceptance criteria**
 
 - [ ] A committed change appears without manual reload. Duplicate and older notifications never roll back the graph.
 - [ ] A reconnect retrieves changes missed while offline. A late response from a previous system cannot replace the active selection.
-- [ ] Revocation ends retries and clears private content. A live update never overwrites an owner’s unsaved draft.
+- [ ] Revocation, rotation, mode change, or deletion ends retries immediately, clears private content, and displays the clear access-ended modal. A live update never overwrites an owner’s unsaved draft.
 
 **Verification after approval** — Simulate event arrival during initial load, rapid revision changes, switching systems, reconnect and rejected authorization.
 

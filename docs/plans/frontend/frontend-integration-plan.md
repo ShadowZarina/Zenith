@@ -39,5 +39,6 @@ Frontend agents may start portions using fixture responses once the specific con
 
 - [ ] Viewer sees committed owner changes after WebSocket notifications without manually refreshing.
 - [ ] Viewer reconnects and retrieves the latest authorized graph while retaining appropriate read-only controls.
+- [ ] When viewer access is rotated, switched to public, revoked, or the universe is deleted, the viewer stops retrying, clears private state, and sees a clear access-ended modal right away.
 
 See the [frontend shell plan](frontend-shell-plan.md), [backend and persistence plan](../backend/backend-persistence/backend-persistence-plan.md), [design guide](../../prd/design.md) and [roadmap](../../prd/roadmap/roadmap.md) for the governing boundaries.
