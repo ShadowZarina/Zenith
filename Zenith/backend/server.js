@@ -39,6 +39,7 @@ export async function startServer(config = readConfig(), { shutdownTimeoutMs = D
       getProductDatabase,
       isDatabaseReady: connection.isReady,
       onSystemUpdated: (event) => liveHub.onSystemUpdated(event),
+      onHierarchyUpdated: (event) => liveHub.onHierarchyUpdated(event),
       onSessionClosed: ({ sessionId }) => {
         try {
           liveHub.closeSession(sessionId);

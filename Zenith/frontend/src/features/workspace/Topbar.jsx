@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   FlaskConical,
   KeyRound,
+  Pencil,
   Search,
 } from "lucide-react";
 import {
@@ -91,10 +92,13 @@ export function Topbar({
   activeGalaxy = null,
   activeSystem = null,
   canvasLevel = "universe",
+  canEdit = false,
+  onRenameEntity,
   portalContainer,
 }) {
   const [jumpOpen, setJumpOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
+  const showRename = Boolean(canEdit && typeof onRenameEntity === "function");
 
   const universeLabel = universe?.name || "Universe";
   const backLabel = canvasLevel === "system"
@@ -126,6 +130,11 @@ export function Topbar({
   function handleJump(target) {
     setJumpOpen(false);
     onNavigateLevel?.(target);
+  }
+
+  function handleRename(target) {
+    setJumpOpen(false);
+    onRenameEntity?.(target);
   }
 
   function handleBackClick() {
@@ -216,14 +225,39 @@ export function Topbar({
             >
               <PopoverTitle>Jump to destination</PopoverTitle>
               <div className="pop-list">
-                <button
-                  type="button"
-                  className={`pop-item ${canvasLevel === "universe" ? "is-active" : ""}`}
-                  onClick={() => handleJump({ level: "universe", galaxyId: null, systemId: null })}
-                >
-                  <span>{universeLabel}</span>
-                  <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>Universe</span>
-                </button>
+                <div className="pop-item-row">
+                  <button
+                    type="button"
+                    className={`pop-item ${canvasLevel === "universe" ? "is-active" : ""}`}
+                    onClick={() => handleJump({ level: "universe", galaxyId: null, systemId: null })}
+                  >
+                    <span className="pop-item-label">{universeLabel}</span>
+                    <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)", flexShrink: 0 }}>
+                      Universe
+                    </span>
+                  </button>
+                  {showRename ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            className="pop-item-action"
+                            aria-label={`Rename ${universeLabel}`}
+                            onClick={() => handleRename({
+                              kind: "universe",
+                              id: universe?.id ?? null,
+                              name: universeLabel,
+                            })}
+                          >
+                            <Pencil size={12.5} strokeWidth={1.6} aria-hidden="true" />
+                          </button>
+                        }
+                      />
+                      <TooltipContent container={portalContainer}>Rename</TooltipContent>
+                    </Tooltip>
+                  ) : null}
+                </div>
 
                 {galaxies.map((galaxy) => {
                   const childSystems = systems.filter((sys) => sys.galaxyId === galaxy.id);
@@ -231,33 +265,80 @@ export function Topbar({
                   return (
                     <div key={galaxy.id}>
                       <div className="pop-sep" style={{ margin: "6px 0" }} />
-                      <button
-                        type="button"
-                        className={`pop-item ${isGalaxyCurrent ? "is-active" : ""}`}
-                        onClick={() => handleJump({ level: "galaxy", galaxyId: galaxy.id, systemId: null })}
-                      >
-                        <span style={{ fontWeight: 500 }}>{galaxy.name}</span>
-                        <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>
-                          {childSystems.length} sys
-                        </span>
-                      </button>
+                      <div className="pop-item-row">
+                        <button
+                          type="button"
+                          className={`pop-item ${isGalaxyCurrent ? "is-active" : ""}`}
+                          onClick={() => handleJump({ level: "galaxy", galaxyId: galaxy.id, systemId: null })}
+                        >
+                          <span className="pop-item-label" style={{ fontWeight: 500 }}>{galaxy.name}</span>
+                          <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)", flexShrink: 0 }}>
+                            {childSystems.length} sys
+                          </span>
+                        </button>
+                        {showRename ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  className="pop-item-action"
+                                  aria-label={`Rename ${galaxy.name}`}
+                                  onClick={() => handleRename({
+                                    kind: "galaxy",
+                                    id: galaxy.id,
+                                    name: galaxy.name,
+                                  })}
+                                >
+                                  <Pencil size={12.5} strokeWidth={1.6} aria-hidden="true" />
+                                </button>
+                              }
+                            />
+                            <TooltipContent container={portalContainer}>Rename</TooltipContent>
+                          </Tooltip>
+                        ) : null}
+                      </div>
                       {childSystems.map((sys) => {
                         const isSysCurrent = canvasLevel === "system" && activeSystem?.id === sys.id;
                         return (
-                          <button
-                            key={sys.id}
-                            type="button"
-                            className={`pop-item ${isSysCurrent ? "is-active" : ""}`}
-                            style={{ paddingLeft: 20 }}
-                            onClick={() => handleJump({ level: "system", galaxyId: galaxy.id, systemId: sys.id })}
-                          >
-                            <span>{sys.name}</span>
-                            {sys.isDefault ? (
-                              <span className="tree-badge">Default</span>
-                            ) : (
-                              <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)" }}>System</span>
-                            )}
-                          </button>
+                          <div key={sys.id} className="pop-item-row">
+                            <button
+                              type="button"
+                              className={`pop-item ${isSysCurrent ? "is-active" : ""}`}
+                              style={{ paddingLeft: 20 }}
+                              onClick={() => handleJump({ level: "system", galaxyId: galaxy.id, systemId: sys.id })}
+                            >
+                              <span className="pop-item-label">{sys.name}</span>
+                              {sys.isDefault ? (
+                                <span className="tree-badge">Default</span>
+                              ) : (
+                                <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-caption)", flexShrink: 0 }}>
+                                  System
+                                </span>
+                              )}
+                            </button>
+                            {showRename ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      className="pop-item-action"
+                                      aria-label={`Rename ${sys.name}`}
+                                      onClick={() => handleRename({
+                                        kind: "system",
+                                        id: sys.id,
+                                        name: sys.name,
+                                      })}
+                                    >
+                                      <Pencil size={12.5} strokeWidth={1.6} aria-hidden="true" />
+                                    </button>
+                                  }
+                                />
+                                <TooltipContent container={portalContainer}>Rename</TooltipContent>
+                              </Tooltip>
+                            ) : null}
+                          </div>
                         );
                       })}
                     </div>

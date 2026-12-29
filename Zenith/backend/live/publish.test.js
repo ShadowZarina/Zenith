@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { issueSession } from "../access/session-service.js";
-import { roles, systemUpdatedEvent, viewerAccessModes } from "../contracts/model.js";
+import { hierarchyUpdatedEvent, roles, systemUpdatedEvent, viewerAccessModes } from "../contracts/model.js";
 import { accessFixture } from "../testing/access-fixtures.js";
 import { WS_CLOSE_CODES, WS_CLOSE_REASONS } from "./constants.js";
 import { createLiveLifecycle } from "./lifecycle.js";
@@ -212,4 +212,124 @@ test("skips a socket that switched systems while loading the universe", async ()
   await publish.onSystemUpdated(systemUpdatedEvent(fixture.universe.id, "sys-1", 1));
   expect(ws.sent).toEqual([]);
   expect(ws.closed).toEqual([]);
+});
+
+test("onHierarchyUpdated exits early without querying MongoDB when there are no sockets or event is invalid", async () => {
+  const fixture = await accessFixture();
+  let calls = 0;
+  const originalFindOne = fixture.database.universes.findOne;
+  fixture.database.universes.findOne = async (...args) => {
+    calls++;
+    return originalFindOne(...args);
+  };
+  const { publish } = setup(fixture.database);
+
+  await publish.onHierarchyUpdated(hierarchyUpdatedEvent(fixture.universe.id));
+  await publish.onHierarchyUpdated({ universeId: "bad id" });
+  await publish.onHierarchyUpdated(null);
+  expect(calls).toBe(0);
+});
+
+test("onHierarchyUpdated loads universe once, broadcasts to subscribed and unsubscribed sockets in that universe only, and closes invalid ones with 4401", async () => {
+  const first = await accessFixture();
+  const second = await accessFixture(first.database);
+  const record = first.database.records.get(first.universe.id);
+  const secondRecord = first.database.records.get(second.universe.id);
+  const viewerIssued = issueSession(record, roles.viewer);
+  record.sessions = viewerIssued.candidate.sessions;
+  const secondViewerIssued = issueSession(record, roles.viewer);
+  record.sessions = secondViewerIssued.candidate.sessions;
+
+  const [ownerSession, validViewer, revokedViewer] = record.sessions;
+  revokedViewer.revokedAt = new Date();
+  const [otherSession] = secondRecord.sessions;
+
+  const { registry, publish } = setup(first.database);
+  const subscribedOwnerWs = makeSocket(first.universe.id, ownerSession, { systemId: "sys-1" });
+  const unsubscribedViewerWs = makeSocket(first.universe.id, validViewer, { systemId: null });
+  const revokedWs = makeSocket(first.universe.id, revokedViewer, { systemId: null });
+  const staleVersionWs = makeSocket(first.universe.id, ownerSession, { systemId: "sys-1" });
+  staleVersionWs.data.credentialVersion = 0;
+  const otherUniverseWs = makeSocket(second.universe.id, otherSession, { systemId: null });
+
+  for (const ws of [subscribedOwnerWs, unsubscribedViewerWs, revokedWs, staleVersionWs, otherUniverseWs]) {
+    registry.register(ws);
+  }
+
+  let calls = 0;
+  const originalFindOne = first.database.universes.findOne;
+  first.database.universes.findOne = async (...args) => {
+    calls++;
+    return originalFindOne(...args);
+  };
+
+  const event = hierarchyUpdatedEvent(first.universe.id);
+  await publish.onHierarchyUpdated(event);
+
+  expect(calls).toBe(1);
+  expect(subscribedOwnerWs.sent).toEqual([event]);
+  expect(unsubscribedViewerWs.sent).toEqual([event]);
+  expect(otherUniverseWs.sent).toEqual([]);
+  expect(otherUniverseWs.closed).toEqual([]);
+  for (const invalid of [revokedWs, staleVersionWs]) {
+    expect(invalid.sent).toEqual([]);
+    expect(invalid.closed).toEqual([{ code: WS_CLOSE_CODES.ACCESS_ENDED, reason: WS_CLOSE_REASONS.ACCESS_ENDED }]);
+    expect(registry.hasSocket(invalid)).toBe(false);
+  }
+});
+
+test("onHierarchyUpdated closes all sockets in the universe with 4404 when universe is missing or deleting", async () => {
+  const first = await accessFixture();
+  const second = await accessFixture(first.database);
+  const firstRecord = first.database.records.get(first.universe.id);
+  const secondRecord = first.database.records.get(second.universe.id);
+  const [firstSession] = firstRecord.sessions;
+  const [secondSession] = secondRecord.sessions;
+
+  const { registry, publish } = setup(first.database);
+  const subscribed = makeSocket(first.universe.id, firstSession, { systemId: "sys-1" });
+  const unsubscribed = makeSocket(first.universe.id, firstSession, { systemId: null });
+  const other = makeSocket(second.universe.id, secondSession, { systemId: null });
+  registry.register(subscribed);
+  registry.register(unsubscribed);
+  registry.register(other);
+
+  firstRecord.state = "deleting";
+  await publish.onHierarchyUpdated(hierarchyUpdatedEvent(first.universe.id));
+
+  expect(subscribed.closed).toEqual([{ code: WS_CLOSE_CODES.UNIVERSE_DELETED, reason: WS_CLOSE_REASONS.UNIVERSE_DELETED }]);
+  expect(unsubscribed.closed).toEqual([{ code: WS_CLOSE_CODES.UNIVERSE_DELETED, reason: WS_CLOSE_REASONS.UNIVERSE_DELETED }]);
+  expect(other.closed).toEqual([]);
+  expect(registry.hasSocket(other)).toBe(true);
+
+  first.database.records.delete(second.universe.id);
+  await publish.onHierarchyUpdated(hierarchyUpdatedEvent(second.universe.id));
+  expect(other.closed).toEqual([{ code: WS_CLOSE_CODES.UNIVERSE_DELETED, reason: WS_CLOSE_REASONS.UNIVERSE_DELETED }]);
+});
+
+test("onHierarchyUpdated closes all sockets in the affected universe with 1011 on database error", async () => {
+  const first = await accessFixture();
+  const second = await accessFixture(first.database);
+  const [firstSession] = first.database.records.get(first.universe.id).sessions;
+  const [secondSession] = first.database.records.get(second.universe.id).sessions;
+
+  const { registry, publish } = setup(first.database);
+  const subscribed = makeSocket(first.universe.id, firstSession, { systemId: "sys-1" });
+  const unsubscribed = makeSocket(first.universe.id, firstSession, { systemId: null });
+  const other = makeSocket(second.universe.id, secondSession, { systemId: null });
+  registry.register(subscribed);
+  registry.register(unsubscribed);
+  registry.register(other);
+
+  first.database.universes.findOne = async () => { throw new Error("db down"); };
+  await publish.onHierarchyUpdated(hierarchyUpdatedEvent(first.universe.id));
+
+  expect(subscribed.sent).toEqual([]);
+  expect(unsubscribed.sent).toEqual([]);
+  expect(subscribed.closed).toEqual([{ code: 1011, reason: "Live refresh required" }]);
+  expect(unsubscribed.closed).toEqual([{ code: 1011, reason: "Live refresh required" }]);
+  expect(registry.hasSocket(subscribed)).toBe(false);
+  expect(registry.hasSocket(unsubscribed)).toBe(false);
+  expect(other.closed).toEqual([]);
+  expect(registry.hasSocket(other)).toBe(true);
 });

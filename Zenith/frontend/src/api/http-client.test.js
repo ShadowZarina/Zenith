@@ -35,6 +35,7 @@ describe("createJsonRequest headers & body handling", () => {
     await createJsonRequest("/api/example", { method: "head", fetchImpl });
     await createJsonRequest("/api/example", { method: "post", body: { a: 1 }, fetchImpl });
     await createJsonRequest("/api/example", { method: "PUT", body: { b: 2 }, fetchImpl });
+    await createJsonRequest("/api/example", { method: "PATCH", body: { name: "Renamed" }, fetchImpl });
     await createJsonRequest("/api/example", { method: "DELETE", fetchImpl });
 
     expect(calls[0].init?.method).toBe("GET");
@@ -58,16 +59,21 @@ describe("createJsonRequest headers & body handling", () => {
     expect(calls[3].headers.get("Content-Type")).toBe("application/json");
     expect(calls[3].init?.body).toBe(JSON.stringify({ b: 2 }));
 
-    expect(calls[4].init?.method).toBe("DELETE");
+    expect(calls[4].init?.method).toBe("PATCH");
     expect(calls[4].headers.get("X-Zenith-Request")).toBe("1");
-    expect(calls[4].headers.has("Content-Type")).toBe(false);
-    expect(calls[4].init?.body).toBeUndefined();
-    expect(calls[4].init?.credentials).toBe("same-origin");
+    expect(calls[4].headers.get("Content-Type")).toBe("application/json");
+    expect(calls[4].init?.body).toBe(JSON.stringify({ name: "Renamed" }));
+
+    expect(calls[5].init?.method).toBe("DELETE");
+    expect(calls[5].headers.get("X-Zenith-Request")).toBe("1");
+    expect(calls[5].headers.has("Content-Type")).toBe(false);
+    expect(calls[5].init?.body).toBeUndefined();
+    expect(calls[5].init?.credentials).toBe("same-origin");
   });
 });
 
 describe("createLiveApi endpoints", () => {
-  test("calls all 12 live routes with exact methods, encoded IDs, CSRF headers, credentials, and payloads", async () => {
+  test("calls all 15 live routes with exact methods, encoded IDs, CSRF headers, credentials, and payloads", async () => {
     const specialId = "uni/a b?c#d%e";
     const encodedId = encodeURIComponent(specialId);
     const universe = { id: specialId, name: "Lab", roomCode: "K4M9PT", viewerAccess: "key" };
@@ -107,6 +113,15 @@ describe("createLiveApi endpoints", () => {
       }
       if (url === `/api/galaxies/${encodedId}/systems` && init?.method === "POST") {
         return Response.json({ data: { system: { id: "s2" } } }, { status: 201 });
+      }
+      if (url === `/api/universes/${encodedId}` && init?.method === "PATCH") {
+        return Response.json({ data: { universe: { ...universe, name: "Lab Prime" } } });
+      }
+      if (url === `/api/galaxies/${encodedId}` && init?.method === "PATCH") {
+        return Response.json({ data: { galaxy: { id: specialId, name: "Core Prime", universeId: specialId } } });
+      }
+      if (url === `/api/systems/${encodedId}` && init?.method === "PATCH") {
+        return Response.json({ data: { system: { id: specialId, name: "Notes Prime", galaxyId: "g1", universeId: specialId, isDefault: false } } });
       }
       if (url === `/api/systems/${encodedId}` && init?.method === "GET") {
         return Response.json({ data: { system: { id: specialId }, revision: 4, graph: { stars: [], connections: [] } } });
@@ -157,6 +172,15 @@ describe("createLiveApi endpoints", () => {
     const system = await api.hierarchy.createSystem({ galaxyId: specialId, name: "Notes" });
     expect(system.system.id).toBe("s2");
 
+    const renamedUniverse = await api.hierarchy.renameUniverse(specialId, "Lab Prime");
+    expect(renamedUniverse.universe.name).toBe("Lab Prime");
+
+    const renamedGalaxy = await api.hierarchy.renameGalaxy(specialId, "Core Prime");
+    expect(renamedGalaxy.galaxy.name).toBe("Core Prime");
+
+    const renamedSystem = await api.hierarchy.renameSystem(specialId, "Notes Prime");
+    expect(renamedSystem.system.name).toBe("Notes Prime");
+
     const snapshot = await api.graph.getSystemSnapshot(specialId);
     expect(snapshot.revision).toBe(4);
 
@@ -168,7 +192,7 @@ describe("createLiveApi endpoints", () => {
     });
     expect(saved.revision).toBe(5);
 
-    expect(calls).toHaveLength(12);
+    expect(calls).toHaveLength(15);
 
     // Every request uses same-origin credentials and Accept: application/json.
     for (const call of calls) {
@@ -209,7 +233,16 @@ describe("createLiveApi endpoints", () => {
     expect(calls[7].headers.has("Content-Type")).toBe(false);
     expect(JSON.parse(calls[8].init.body)).toEqual({ name: "Core" });
     expect(JSON.parse(calls[9].init.body)).toEqual({ name: "Notes" });
-    expect(JSON.parse(calls[11].init.body)).toEqual({ expectedRevision: 4, stars: [], connections: [] });
+    expect(calls[10].init?.method).toBe("PATCH");
+    expect(calls[10].url).toBe(`/api/universes/${encodedId}`);
+    expect(JSON.parse(calls[10].init.body)).toEqual({ name: "Lab Prime" });
+    expect(calls[11].init?.method).toBe("PATCH");
+    expect(calls[11].url).toBe(`/api/galaxies/${encodedId}`);
+    expect(JSON.parse(calls[11].init.body)).toEqual({ name: "Core Prime" });
+    expect(calls[12].init?.method).toBe("PATCH");
+    expect(calls[12].url).toBe(`/api/systems/${encodedId}`);
+    expect(JSON.parse(calls[12].init.body)).toEqual({ name: "Notes Prime" });
+    expect(JSON.parse(calls[14].init.body)).toEqual({ expectedRevision: 4, stars: [], connections: [] });
   });
 
   test("supports public viewer create, empty-key join, and rotateViewerKey public action", async () => {
@@ -538,6 +571,10 @@ describe("createZenithApi live-only surface", () => {
     expect(typeof api.checkHealth).toBe("function");
     expect(typeof api.access.createUniverse).toBe("function");
     expect(typeof api.hierarchy.createGalaxy).toBe("function");
+    expect(typeof api.hierarchy.createSystem).toBe("function");
+    expect(typeof api.hierarchy.renameUniverse).toBe("function");
+    expect(typeof api.hierarchy.renameGalaxy).toBe("function");
+    expect(typeof api.hierarchy.renameSystem).toBe("function");
     expect(typeof api.graph.saveSystemGraph).toBe("function");
     expect("getGrantsSummary" in api.access).toBe(false);
     expect("getRawHierarchy" in api.hierarchy).toBe(false);

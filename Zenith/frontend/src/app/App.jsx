@@ -22,6 +22,8 @@ import {
   CreateEntityDialog,
   InspectorRail,
   LabDrawer,
+  LiveSyncPill,
+  RenameEntityDialog,
   SharingDrawer,
   StateOverlays,
   Topbar,
@@ -141,6 +143,76 @@ export async function requestJoin(access, input, confirmedOwnerId, isCurrent) {
   return { session: await access.joinSession(input) };
 }
 
+export async function executeEntityRename({
+  mode,
+  canEdit = false,
+  kind,
+  targetId,
+  name,
+  hierarchyApi,
+  isCurrent = () => true,
+  dispatch,
+  onUnauthorized,
+  onRenamed,
+}) {
+  if (!canEdit || mode === "viewer") return null;
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  if (!trimmed || !targetId) return null;
+  if (kind !== "universe" && kind !== "galaxy" && kind !== "system") return null;
+
+  if (mode === "owner") {
+    try {
+      if (kind === "universe") {
+        const res = await hierarchyApi.renameUniverse(targetId, trimmed);
+        if (!isCurrent()) return null;
+        const confirmedId = res?.universe?.id ?? targetId;
+        const confirmedName = res?.universe?.name ?? trimmed;
+        dispatch({ type: "rename-universe", id: confirmedId, name: confirmedName });
+        onRenamed?.({ kind, id: confirmedId, name: confirmedName });
+        return { kind, id: confirmedId, name: confirmedName };
+      }
+      if (kind === "galaxy") {
+        const res = await hierarchyApi.renameGalaxy(targetId, trimmed);
+        if (!isCurrent()) return null;
+        const confirmedId = res?.galaxy?.id ?? targetId;
+        const confirmedName = res?.galaxy?.name ?? trimmed;
+        dispatch({ type: "rename-galaxy", id: confirmedId, name: confirmedName });
+        onRenamed?.({ kind, id: confirmedId, name: confirmedName });
+        return { kind, id: confirmedId, name: confirmedName };
+      }
+      const res = await hierarchyApi.renameSystem(targetId, trimmed);
+      if (!isCurrent()) return null;
+      const confirmedId = res?.system?.id ?? targetId;
+      const confirmedName = res?.system?.name ?? trimmed;
+      dispatch({ type: "rename-system", id: confirmedId, name: confirmedName });
+      onRenamed?.({ kind, id: confirmedId, name: confirmedName });
+      return { kind, id: confirmedId, name: confirmedName };
+    } catch (error) {
+      const isUnauthorized = (
+        error instanceof ApiClientError
+        && (error.status === 401 || error.code === "UNAUTHORIZED")
+      ) || error?.status === 401 || error?.code === "UNAUTHORIZED";
+      if (isUnauthorized) {
+        if (isCurrent()) {
+          onUnauthorized?.({ code: LIVE_CLOSE_ACCESS_ENDED });
+        }
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  if (kind === "universe") {
+    dispatch({ type: "rename-universe", id: targetId, name: trimmed });
+  } else if (kind === "galaxy") {
+    dispatch({ type: "rename-galaxy", id: targetId, name: trimmed });
+  } else {
+    dispatch({ type: "rename-system", id: targetId, name: trimmed });
+  }
+  onRenamed?.({ kind, id: targetId, name: trimmed });
+  return { kind, id: targetId, name: trimmed };
+}
+
 export function buildSystemMetricsMaps(
   galaxies,
   systems,
@@ -206,18 +278,24 @@ export function captureKickOutContext(state, code) {
 export function createLiveSyncController({
   liveClient,
   fetchSystemSnapshot,
+  fetchUniverse,
   getState,
   dispatch,
   isSaveInFlight = () => false,
   onSnapshotApplied,
   onRefreshStateChange,
+  onHierarchyRefreshStateChange,
   onDirtyConflict,
   onAccessEnded,
 }) {
   let disposed = false;
   let activeSystemId = null;
   let subscriptionConfirmed = false;
+  let hasConnected = false;
+  let sawConnectionDrop = false;
   let requestSeq = 0;
+  let hierarchySeq = 0;
+  let inFlightHierarchy = null;
 
   const inFlightBySystem = new Map();
   const announcedRevisionBySystem = new Map();
@@ -229,6 +307,9 @@ export function createLiveSyncController({
     disposed = true;
     activeSystemId = null;
     subscriptionConfirmed = false;
+    hasConnected = false;
+    sawConnectionDrop = false;
+    inFlightHierarchy = null;
     inFlightBySystem.clear();
     deferredAfterSaveSystems.clear();
     liveClient?.disconnect?.();
@@ -368,6 +449,99 @@ export function createLiveSyncController({
     return promise;
   }
 
+  function refreshHierarchy(requestedUniverseId = null) {
+    if (disposed || typeof fetchUniverse !== "function") {
+      return Promise.resolve(null);
+    }
+    const currentState = getState();
+    if (!currentState || !isLiveWorkspaceMode(currentState.mode) || !currentState.universe?.id) {
+      return Promise.resolve(null);
+    }
+    const universeId = currentState.universe.id;
+    if (requestedUniverseId && requestedUniverseId !== universeId) {
+      return Promise.resolve(null);
+    }
+
+    if (inFlightHierarchy && inFlightHierarchy.universeId === universeId) {
+      inFlightHierarchy.needsFollowUp = true;
+      return inFlightHierarchy.promise;
+    }
+
+    const entry = {
+      requestId: ++hierarchySeq,
+      universeId,
+      needsFollowUp: false,
+      promise: null,
+    };
+    inFlightHierarchy = entry;
+    onHierarchyRefreshStateChange?.({ universeId, status: "refreshing" });
+
+    const promise = (async () => {
+      try {
+        const uni = await fetchUniverse(universeId);
+        if (disposed || inFlightHierarchy !== entry) return null;
+        inFlightHierarchy = null;
+
+        const latestState = getState();
+        if (
+          !latestState
+          || !isLiveWorkspaceMode(latestState.mode)
+          || latestState.universe?.id !== universeId
+        ) {
+          return null;
+        }
+        if (!uni?.universe?.id || uni.universe.id !== universeId) {
+          onHierarchyRefreshStateChange?.({ universeId, status: "failed" });
+          return null;
+        }
+
+        dispatch({
+          type: "merge-hierarchy",
+          universe: uni.universe,
+          galaxies: uni.galaxies,
+          systems: uni.systems,
+        });
+
+        if (entry.needsFollowUp) {
+          return refreshHierarchy(universeId);
+        }
+        onHierarchyRefreshStateChange?.({ universeId, status: "current" });
+        return uni;
+      } catch (error) {
+        if (disposed || inFlightHierarchy !== entry) return null;
+        inFlightHierarchy = null;
+
+        const latestState = getState();
+        if (
+          !latestState
+          || !isLiveWorkspaceMode(latestState.mode)
+          || latestState.universe?.id !== universeId
+        ) {
+          return null;
+        }
+
+        const isUnauthorized = (
+          error instanceof ApiClientError
+          && (error.status === 401 || error.code === "UNAUTHORIZED")
+        ) || error?.status === 401 || error?.code === "UNAUTHORIZED";
+
+        if (isUnauthorized) {
+          handleAccessEnded({ code: LIVE_CLOSE_ACCESS_ENDED, reason: "access-ended" });
+          return null;
+        }
+
+        if (entry.needsFollowUp) {
+          return refreshHierarchy(universeId);
+        }
+        onHierarchyRefreshStateChange?.({ universeId, status: "failed" });
+        return null;
+      }
+    })();
+
+    entry.promise = promise;
+    return promise;
+  }
+
   return {
     selectSystem(systemId, { force = false } = {}) {
       if (disposed) return Promise.resolve(null);
@@ -412,11 +586,34 @@ export function createLiveSyncController({
       return runFetch(nextId, { source: "live" });
     },
 
-    handleConnectionLost() {
+    handleConnected() {
+      if (disposed) return Promise.resolve(null);
+      const shouldCatchUpHierarchy = sawConnectionDrop;
+      hasConnected = true;
+      sawConnectionDrop = false;
+      if (shouldCatchUpHierarchy) {
+        return refreshHierarchy();
+      }
+      return Promise.resolve(null);
+    },
+
+    handleConnectionLost(nextStatus = null) {
       if (disposed) return;
       subscriptionConfirmed = false;
+      if (hasConnected || nextStatus === "reconnecting" || nextStatus === "disconnected") {
+        sawConnectionDrop = true;
+      }
       onRefreshStateChange?.(null);
     },
+
+    handleHierarchyUpdated({ universeId } = {}) {
+      if (disposed || typeof universeId !== "string" || universeId.length === 0) {
+        return Promise.resolve(null);
+      }
+      return refreshHierarchy(universeId);
+    },
+
+    refreshHierarchy,
 
     handleSubscribed({ universeId, systemId } = {}) {
       if (disposed) return Promise.resolve(null);
@@ -543,6 +740,7 @@ export function App() {
   const [accessEnded, setAccessEnded] = useState(null);
   const [liveStatus, setLiveStatus] = useState("idle");
   const [liveRefresh, setLiveRefresh] = useState(null);
+  const [hierarchyRefreshFailed, setHierarchyRefreshFailed] = useState(false);
   const [rejoinPrefill, setRejoinPrefill] = useState(null);
   const [entryCreateOpen, setEntryCreateOpen] = useState(false);
   const [entryRecoverOpen, setEntryRecoverOpen] = useState(false);
@@ -564,6 +762,12 @@ export function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [sharingOpen, setSharingOpen] = useState(false);
   const [createDialog, setCreateDialog] = useState({ open: false, kind: "star" });
+  const [renameDialog, setRenameDialog] = useState({
+    open: false,
+    kind: "galaxy",
+    entityId: null,
+    currentName: "",
+  });
   const [pendingCustody, setPendingCustody] = useState(null);
   const [pendingEntryResult, setPendingEntryResult] = useState(null);
 
@@ -608,8 +812,10 @@ export function App() {
     liveClientRef.current = null;
     liveConflictNotifiedRef.current.clear();
     setLiveRefresh(null);
+    setHierarchyRefreshFailed(false);
     sync?.dispose();
     client?.disconnect();
+    setLiveStatus("idle");
   }, []);
 
   const setSessionNotice = useCallback((notice) => {
@@ -798,6 +1004,7 @@ export function App() {
     setCommandOpen(false);
     setLabOpen(false);
     setCreateDialog({ open: false, kind: "star" });
+    setRenameDialog({ open: false, kind: "galaxy", entityId: null, currentName: "" });
     dispatch({ type: "reset-workspace", seedRecord: createSeedUniverseRecord() });
   }, [clearAllNotices, clearPendingInvite, disposeLiveSession, resetSaveState]);
 
@@ -1568,6 +1775,29 @@ export function App() {
     void ensureSystemLoaded(systemId, { force: true });
   }, [ensureSystemLoaded]);
 
+  const handleRetryLiveRefresh = useCallback(() => {
+    if (!activeSystem?.id) return;
+    retrySystemLoad(activeSystem.id);
+  }, [activeSystem?.id, retrySystemLoad]);
+
+  const handleRefreshHierarchy = useCallback(() => {
+    void liveSyncRef.current?.refreshHierarchy();
+  }, []);
+
+  const handleReconnectLive = useCallback(() => {
+    const client = liveClientRef.current;
+    if (!client) return;
+    if (client.getStatus() === "connected") {
+      setLiveStatus("connected");
+      if (activeSystem?.id) {
+        retrySystemLoad(activeSystem.id);
+      }
+      void liveSyncRef.current?.refreshHierarchy();
+      return;
+    }
+    client.reconnectNow();
+  }, [activeSystem?.id, retrySystemLoad]);
+
   useEffect(() => {
     if (!sessionBootDone || !isLiveWorkspaceMode(state.mode) || !state.universe?.id) {
       disposeLiveSession();
@@ -1578,7 +1808,11 @@ export function App() {
     const client = createLiveClient({
       universeId: state.universe.id,
       onStatusChange(status) {
-        if (status !== "connected") syncController?.handleConnectionLost();
+        if (status === "connected") {
+          void syncController?.handleConnected();
+        } else {
+          syncController?.handleConnectionLost(status);
+        }
         setLiveStatus(status);
       },
       async isSessionCurrent() {
@@ -1586,7 +1820,7 @@ export function App() {
         return current?.universe?.id === state.universe.id && current.role === state.mode;
       },
       onError() {
-        syncController?.handleConnectionLost();
+        syncController?.handleConnectionLost("disconnected");
         setLiveStatus("disconnected");
       },
       onSubscribed(event) {
@@ -1596,6 +1830,9 @@ export function App() {
       onSystemUpdated(event) {
         void syncController?.handleSystemUpdated(event);
       },
+      onHierarchyUpdated(event) {
+        void syncController?.handleHierarchyUpdated(event);
+      },
       onAccessEnded(event) {
         syncController?.handleAccessEnded(event);
       },
@@ -1604,10 +1841,18 @@ export function App() {
     syncController = createLiveSyncController({
       liveClient: client,
       fetchSystemSnapshot: (sysId) => api.graph.getSystemSnapshot(sysId),
+      fetchUniverse: (universeId) => api.access.getUniverse(universeId),
       getState: () => stateRef.current,
       dispatch,
       isSaveInFlight: (sysId) => inFlightSystemsRef.current.has(sysId),
       onRefreshStateChange: setLiveRefresh,
+      onHierarchyRefreshStateChange: (next) => {
+        if (!next || next.status === "current") {
+          setHierarchyRefreshFailed(false);
+        } else if (next.status === "failed") {
+          setHierarchyRefreshFailed(true);
+        }
+      },
       onSnapshotApplied: (payload) => liveCallbacksRef.current.onSnapshotApplied(payload),
       onDirtyConflict: (payload) => liveCallbacksRef.current.onDirtyConflict(payload),
       onAccessEnded: (payload) => liveCallbacksRef.current.onAccessEnded(payload),
@@ -1979,6 +2224,63 @@ export function App() {
     scheduleSave,
     triggerSessionExpiredIfUnauthorized,
   ]);
+
+  useEffect(() => {
+    if (!canEdit && renameDialog.open) {
+      setRenameDialog((prev) => ({ ...prev, open: false }));
+    }
+  }, [canEdit, renameDialog.open]);
+
+  const handleOpenRenameEntity = useCallback(({ kind, id, name }) => {
+    const current = stateRef.current;
+    if (!current.permissions?.canEdit || current.mode === "viewer") return;
+    if (kind !== "universe" && kind !== "galaxy" && kind !== "system") return;
+    const resolvedId = kind === "universe"
+      ? (id ?? current.universe?.id ?? null)
+      : (id ?? null);
+    const resolvedName = kind === "universe"
+      ? (current.universe?.name ?? name ?? "")
+      : kind === "galaxy"
+        ? (current.galaxies.find((g) => g.id === resolvedId)?.name ?? name ?? "")
+        : (current.systems.find((s) => s.id === resolvedId)?.name ?? name ?? "");
+    setRenameDialog({
+      open: true,
+      kind,
+      entityId: resolvedId,
+      currentName: resolvedName,
+    });
+  }, []);
+
+  const handleRenameEntity = useCallback(async (nextName) => {
+    const current = stateRef.current;
+    const { kind, entityId } = renameDialog;
+    const targetId = kind === "universe"
+      ? (entityId ?? current.universe?.id ?? null)
+      : entityId;
+    const requestGen = sessionGenRef.current;
+
+    await executeEntityRename({
+      mode: current.mode,
+      canEdit: Boolean(current.permissions?.canEdit),
+      kind,
+      targetId,
+      name: nextName,
+      hierarchyApi: api.hierarchy,
+      isCurrent: () => mountedRef.current && requestGen === sessionGenRef.current,
+      dispatch,
+      onUnauthorized: ({ code }) => {
+        handleLiveAccessEnded({ code });
+      },
+      onRenamed: ({ kind: renamedKind, id: renamedId, name: confirmedName }) => {
+        if (renamedKind === "system") {
+          setConflictState((prev) => (
+            prev?.systemId === renamedId ? { ...prev, systemName: confirmedName } : prev
+          ));
+        }
+        notify(`Renamed to "${confirmedName}".`, "ok");
+      },
+    });
+  }, [api.hierarchy, handleLiveAccessEnded, notify, renameDialog]);
 
   const handleAddStarAt = useCallback(({ position }) => {
     if (!canEdit || !activeSystem || !isSystemLoadedForMutation(activeSystem.id)) return;
@@ -2641,7 +2943,7 @@ export function App() {
               isSaving={isActiveSystemSaving}
               refreshFailed={activeRefresh?.status === "failed"}
               onRetryLiveRefresh={activeRefresh?.status === "failed" && isActiveSystemLoaded
-                ? () => retrySystemLoad(activeSystem.id)
+                ? handleRetryLiveRefresh
                 : undefined}
               activeRevision={activeRevision}
               isDirty={activeIsDirty}
@@ -2651,6 +2953,8 @@ export function App() {
               activeGalaxy={activeGalaxy}
               activeSystem={activeSystem}
               canvasLevel={canvasLevel}
+              canEdit={canEdit}
+              onRenameEntity={handleOpenRenameEntity}
               portalContainer={portalContainer}
             />
 
@@ -2682,6 +2986,7 @@ export function App() {
                 selectedGalaxyId={selection.type === "galaxy" ? selection.id : null}
                 selectedSystemId={selection.type === "system" ? selection.id : null}
                 canEdit={effectiveCanEdit}
+                canRename={canEdit}
                 onSelectUniverse={() => navigateLevel({ level: "universe" })}
                 onSelectGalaxy={(galaxyId) => {
                   navigateLevel({ level: "galaxy", galaxyId });
@@ -2694,6 +2999,8 @@ export function App() {
                 }}
                 onNavigateLevel={navigateLevel}
                 onAddEntity={(kind) => setCreateDialog({ open: true, kind })}
+                onRenameEntity={handleOpenRenameEntity}
+                portalContainer={portalContainer}
               />
 
               <div className="canvas-warp-host">
@@ -2793,6 +3100,18 @@ export function App() {
                     />
                   )}
                 </div>
+
+                {isLiveWorkspaceMode(state.mode) ? (
+                  <LiveSyncPill
+                    mode={state.mode}
+                    liveStatus={liveStatus}
+                    refreshFailed={Boolean(activeSystem && isActiveSystemLoaded && activeRefresh?.status === "failed")}
+                    hierarchyRefreshFailed={hierarchyRefreshFailed}
+                    onReconnect={handleReconnectLive}
+                    onRefreshGraph={handleRetryLiveRefresh}
+                    onRefreshHierarchy={handleRefreshHierarchy}
+                  />
+                ) : null}
               </div>
 
               <InspectorRail
@@ -2889,6 +3208,16 @@ export function App() {
               activeGalaxyId={activeGalaxy?.id ?? null}
               counts={counts}
               onSubmit={handleCreateEntity}
+              portalContainer={portalContainer}
+            />
+
+            <RenameEntityDialog
+              open={renameDialog.open}
+              kind={renameDialog.kind}
+              entityId={renameDialog.entityId}
+              currentName={renameDialog.currentName}
+              onOpenChange={(open) => setRenameDialog((prev) => ({ ...prev, open }))}
+              onSubmit={handleRenameEntity}
               portalContainer={portalContainer}
             />
 

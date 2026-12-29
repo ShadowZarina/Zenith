@@ -61,11 +61,11 @@ export function assertUniverseAggregate(record) {
       throw new TypeError("Invalid star system in universe aggregate.");
     }
     if (system.isDefault) {
-      if (system.name !== "General" || defaults.has(system.galaxyId)) throw new TypeError("Each galaxy has exactly one default General system.");
+      if (defaults.has(system.galaxyId)) throw new TypeError("Each galaxy has exactly one default system.");
       defaults.add(system.galaxyId);
     }
   }
-  if (defaults.size !== galaxyIds.size) throw new TypeError("Each galaxy requires a default General system.");
+  if (defaults.size !== galaxyIds.size) throw new TypeError("Each galaxy requires a default system.");
 
   const tokens = new Set();
   let viewerCount = 0;

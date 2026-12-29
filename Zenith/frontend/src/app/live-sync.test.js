@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { ApiClientError, createSeedUniverseRecord } from "../api/index.js";
 import { getLiveStatusLabel } from "../features/workspace/Topbar.jsx";
+import { WayfinderRail } from "../features/workspace/WayfinderRail.jsx";
 import {
   captureKickOutContext,
   createLiveSyncController,
+  executeEntityRename,
   resolveActiveNotice,
 } from "./App.jsx";
 import {
@@ -220,6 +224,195 @@ describe("session-state live snapshot guards", () => {
     expect(afterDirtyLive.revisions["sys-1"]).toBe(3);
     expect(afterDirtyLive.graphs["sys-1"].stars[0].name).toBe("Unsaved Owner Draft");
     expect(getStarColor(afterDirtyLive, "st-1")).toBe("rose");
+  });
+
+  test("merge-hierarchy appends new galaxies/systems while preserving loaded graphs, dirty owner drafts, navigation, and idempotency", () => {
+    // Guard: never mutates sandbox mode.
+    const sandboxState = createWorkspaceState();
+    const afterSandboxMerge = workspaceReducer(sandboxState, {
+      type: "merge-hierarchy",
+      universe: sandboxState.universe,
+      galaxies: [...sandboxState.galaxies, { id: "gal-rogue", name: "Rogue", universeId: sandboxState.universe.id }],
+      systems: sandboxState.systems,
+    });
+    expect(afterSandboxMerge).toBe(sandboxState);
+
+    // Hydrate sys-1 and create a dirty unsaved owner draft on it.
+    let state = createLiveWorkspaceFixture({ mode: "owner" });
+    state = workspaceReducer(state, {
+      type: "apply-live-snapshot",
+      systemId: "sys-1",
+      revision: 2,
+      graph: {
+        stars: [
+          {
+            id: "st-1",
+            name: "Vega",
+            galaxyId: "gal-1",
+            systemId: "sys-1",
+            position: { x: 12, y: 24 },
+            color: "sky",
+          },
+        ],
+        connections: [],
+      },
+    });
+    state = workspaceReducer(state, {
+      type: "update-star",
+      systemId: "sys-1",
+      starId: "st-1",
+      name: "Owner Dirty Draft",
+      color: "gold",
+    });
+    expect(state.dirtySystems["sys-1"]).toBe(true);
+    expect(state.editVersions["sys-1"]).toBe(1);
+
+    // Guard: ignores hierarchy payload for a different universeId.
+    const wrongUniverse = workspaceReducer(state, {
+      type: "merge-hierarchy",
+      universe: { id: "u-other", name: "Other", roomCode: "ZZZZZZ", viewerAccess: "public" },
+      galaxies: [],
+      systems: [],
+    });
+    expect(wrongUniverse).toBe(state);
+
+    // Merge incoming hierarchy with an updated universe viewerAccess, renamed galaxy, new galaxy, and new system.
+    const merged = workspaceReducer(state, {
+      type: "merge-hierarchy",
+      universe: {
+        id: "u-live",
+        name: "Observatory Prime",
+        roomCode: "K4M9PT",
+        viewerAccess: "public",
+      },
+      galaxies: [
+        { id: "gal-1", name: "Core Prime", universeId: "u-live" },
+        { id: "gal-2", name: "Outreach", universeId: "u-live" },
+      ],
+      systems: [
+        {
+          id: "sys-1",
+          name: "Alpha Renamed",
+          universeId: "u-live",
+          galaxyId: "gal-1",
+          isDefault: true,
+          revision: 99,
+          starCount: 0,
+          connectionCount: 0,
+        },
+        {
+          id: "sys-2",
+          name: "Beta",
+          universeId: "u-live",
+          galaxyId: "gal-1",
+          isDefault: false,
+          revision: 1,
+          starCount: 4,
+          connectionCount: 2,
+        },
+        {
+          id: "sys-3",
+          name: "General",
+          universeId: "u-live",
+          galaxyId: "gal-2",
+          isDefault: true,
+          revision: 0,
+          starCount: 1,
+          connectionCount: 0,
+        },
+      ],
+    });
+
+    // Universe metadata and galaxy list updated cleanly in order.
+    expect(merged.universe.name).toBe("Observatory Prime");
+    expect(merged.universe.viewerAccess).toBe("public");
+    expect(merged.galaxies.map((g) => ({ id: g.id, name: g.name }))).toEqual([
+      { id: "gal-1", name: "Core Prime" },
+      { id: "gal-2", name: "Outreach" },
+    ]);
+
+    // Existing loaded + dirty system sys-1 keeps its draft graph, revision, loadState, editVersion, dirty flag, and starColors!
+    expect(merged.systems.find((s) => s.id === "sys-1")?.name).toBe("Alpha Renamed");
+    expect(merged.graphs["sys-1"]).toBe(state.graphs["sys-1"]);
+    expect(merged.graphs["sys-1"].stars[0].name).toBe("Owner Dirty Draft");
+    expect(merged.revisions["sys-1"]).toBe(2);
+    expect(merged.systemLoadState["sys-1"]).toBe("loaded");
+    expect(merged.editVersions["sys-1"]).toBe(1);
+    expect(merged.dirtySystems["sys-1"]).toBe(true);
+    expect(merged.systemMeta["sys-1"]).toEqual({ starCount: 1, connectionCount: 0 });
+    expect(getStarColor(merged, "st-1")).toBe("gold");
+
+    // Existing unloaded system sys-2 keeps revision 1 and updates unloaded count metadata.
+    expect(merged.systemLoadState["sys-2"]).toBe("idle");
+    expect(merged.revisions["sys-2"]).toBe(1);
+    expect(merged.systemMeta["sys-2"]).toEqual({ starCount: 4, connectionCount: 2 });
+
+    // Newly discovered system sys-3 is appended in idle state ready for lazy hydration.
+    expect(merged.systems.map((s) => s.id)).toEqual(["sys-1", "sys-2", "sys-3"]);
+    expect(merged.graphs["sys-3"]).toEqual({ stars: [], connections: [] });
+    expect(merged.revisions["sys-3"]).toBe(0);
+    expect(merged.systemLoadState["sys-3"]).toBe("idle");
+    expect(merged.systemLoadErrors["sys-3"]).toBeNull();
+    expect(merged.editVersions["sys-3"]).toBe(0);
+    expect(merged.systemMeta["sys-3"]).toEqual({ starCount: 1, connectionCount: 0 });
+
+    // Navigation, mode, and permissions stay completely untouched.
+    expect(merged.navigation).toEqual(state.navigation);
+    expect(merged.mode).toBe("owner");
+    expect(merged.permissions).toEqual(state.permissions);
+
+    // Completely idempotent when receiving a duplicate or self-echo hierarchy snapshot.
+    const afterDuplicateEcho = workspaceReducer(merged, {
+      type: "merge-hierarchy",
+      universe: merged.universe,
+      galaxies: merged.galaxies,
+      systems: [
+        { id: "sys-1", name: "Alpha Renamed", universeId: "u-live", galaxyId: "gal-1", isDefault: true, revision: 99 },
+        { id: "sys-2", name: "Beta", universeId: "u-live", galaxyId: "gal-1", isDefault: false, starCount: 4, connectionCount: 2 },
+        { id: "sys-3", name: "General", universeId: "u-live", galaxyId: "gal-2", isDefault: true, starCount: 1, connectionCount: 0 },
+      ],
+    });
+    expect(afterDuplicateEcho).toBe(merged);
+  });
+
+  test("owner hierarchy creation stays idempotent whether hierarchy.updated echo arrives after or before local add-galaxy/add-system", () => {
+    let state = createLiveWorkspaceFixture({ mode: "owner" });
+
+    // Order A: local add-galaxy commits first, then hierarchy.updated echo arrives.
+    state = workspaceReducer(state, {
+      type: "add-galaxy",
+      id: "gal-owner",
+      defaultSystemId: "sys-owner-default",
+      name: "Andromeda",
+    });
+    const afterEcho = workspaceReducer(state, {
+      type: "merge-hierarchy",
+      universe: state.universe,
+      galaxies: state.galaxies,
+      systems: state.systems,
+    });
+    expect(afterEcho).toBe(state);
+
+    // Order B: hierarchy.updated merge lands first, then POST callback dispatches add-system.
+    const afterMergeFirst = workspaceReducer(state, {
+      type: "merge-hierarchy",
+      universe: state.universe,
+      galaxies: state.galaxies,
+      systems: [
+        ...state.systems,
+        { id: "sys-race", name: "Pulsar", universeId: "u-live", galaxyId: "gal-owner", isDefault: false, revision: 0 },
+      ],
+    });
+    expect(afterMergeFirst.systemLoadState["sys-race"]).toBe("idle");
+
+    const afterAddSecond = workspaceReducer(afterMergeFirst, {
+      type: "add-system",
+      id: "sys-race",
+      galaxyId: "gal-owner",
+      name: "Pulsar",
+    });
+    expect(afterAddSecond.systems.filter((s) => s.id === "sys-race")).toHaveLength(1);
+    expect(afterAddSecond.systemLoadState["sys-race"]).toBe("loaded");
   });
 });
 
@@ -737,5 +930,460 @@ describe("createLiveSyncController", () => {
     expect(state.universe.id).not.toBe("u-live");
     expect(state.graphs["sys-1"]).toBeUndefined();
     expect(captureKickOutContext(state, 4401)).toBeNull();
+  });
+
+  test("coalesces overlapping hierarchy.updated fetches, merges new galaxies/systems live on overview screens, and refetches on reconnect after a drop", async () => {
+    let state = workspaceReducer(createLiveWorkspaceFixture({ mode: "viewer" }), {
+      type: "navigate",
+      destination: { type: "back" },
+    });
+    expect(state.navigation.screen).toBe("galaxy");
+
+    const firstFetch = createDeferred();
+    const secondFetch = createDeferred();
+    const universeFetches = [];
+    const hierarchyStates = [];
+
+    const controller = createLiveSyncController({
+      liveClient: createMockLiveClient("connected"),
+      fetchSystemSnapshot: async () => ({ revision: 1, graph: { stars: [], connections: [] } }),
+      fetchUniverse: (universeId) => {
+        universeFetches.push(universeId);
+        return universeFetches.length === 1 ? firstFetch.promise : secondFetch.promise;
+      },
+      getState: () => state,
+      dispatch: (action) => {
+        state = workspaceReducer(state, action);
+      },
+      onHierarchyRefreshStateChange: (next) => hierarchyStates.push(next),
+    });
+
+    // Initial connection open does NOT trigger a redundant GET /api/universes/:id.
+    await controller.handleConnected();
+    expect(universeFetches).toEqual([]);
+
+    // Mismatched universeId is ignored without hitting HTTP.
+    await controller.handleHierarchyUpdated({ universeId: "u-other" });
+    expect(universeFetches).toEqual([]);
+
+    // Three rapid bursts while GET #1 is in flight coalesce into GET #1 + at most ONE follow-up GET #2.
+    const p1 = controller.handleHierarchyUpdated({ universeId: "u-live" });
+    const p2 = controller.handleHierarchyUpdated({ universeId: "u-live" });
+    const p3 = controller.handleHierarchyUpdated({ universeId: "u-live" });
+    expect(universeFetches).toEqual(["u-live"]);
+
+    firstFetch.resolve({
+      universe: state.universe,
+      galaxies: [
+        ...state.galaxies,
+        { id: "gal-2", name: "Frontier", universeId: "u-live" },
+      ],
+      systems: [
+        ...state.systems,
+        { id: "sys-3", name: "General", universeId: "u-live", galaxyId: "gal-2", isDefault: true, revision: 0 },
+      ],
+    });
+    secondFetch.resolve({
+      universe: state.universe,
+      galaxies: [
+        ...state.galaxies,
+        { id: "gal-2", name: "Frontier", universeId: "u-live" },
+      ],
+      systems: [
+        ...state.systems,
+        { id: "sys-3", name: "General", universeId: "u-live", galaxyId: "gal-2", isDefault: true, revision: 0 },
+        { id: "sys-4", name: "Nebula", universeId: "u-live", galaxyId: "gal-1", isDefault: false, revision: 0 },
+      ],
+    });
+
+    await Promise.all([p1, p2, p3]);
+    expect(universeFetches).toEqual(["u-live", "u-live"]);
+    expect(state.galaxies.map((g) => g.id)).toEqual(["gal-1", "gal-2"]);
+    expect(state.systems.map((s) => s.id)).toEqual(["sys-1", "sys-2", "sys-3", "sys-4"]);
+    expect(hierarchyStates.at(-1)).toEqual({ universeId: "u-live", status: "current" });
+
+    // Connection drops and later reconnects -> catches up hierarchy automatically.
+    let reconnectCalls = 0;
+    const controllerAfterDrop = createLiveSyncController({
+      liveClient: createMockLiveClient("connected"),
+      fetchSystemSnapshot: async () => ({ revision: 1, graph: { stars: [], connections: [] } }),
+      fetchUniverse: async () => {
+        reconnectCalls += 1;
+        return {
+          universe: state.universe,
+          galaxies: state.galaxies,
+          systems: [
+            ...state.systems,
+            { id: "sys-5", name: "Offline Created", universeId: "u-live", galaxyId: "gal-1", isDefault: false, revision: 0 },
+          ],
+        };
+      },
+      getState: () => state,
+      dispatch: (action) => {
+        state = workspaceReducer(state, action);
+      },
+    });
+
+    await controllerAfterDrop.handleConnected();
+    expect(reconnectCalls).toBe(0);
+    controllerAfterDrop.handleConnectionLost("reconnecting");
+    await controllerAfterDrop.handleConnected();
+    expect(reconnectCalls).toBe(1);
+    expect(state.systems.some((s) => s.id === "sys-5")).toBe(true);
+  });
+
+  test("tracks transient hierarchy refresh failure, clears on retry, ignores stale universe switches, and treats 401 as 4401 access ended", async () => {
+    let state = createLiveWorkspaceFixture({ mode: "viewer" });
+    let mode = "fail-503";
+    const hierarchyStates = [];
+    let endedPayload = null;
+
+    const controller = createLiveSyncController({
+      liveClient: createMockLiveClient("connected"),
+      fetchSystemSnapshot: async () => ({ revision: 2, graph: { stars: [], connections: [] } }),
+      fetchUniverse: async () => {
+        if (mode === "fail-503") {
+          throw new ApiClientError({ status: 503, code: "DATABASE_UNAVAILABLE", message: "Temporarily unavailable." });
+        }
+        if (mode === "fail-401") {
+          throw new ApiClientError({ status: 401, code: "UNAUTHORIZED", message: "Session expired." });
+        }
+        return {
+          universe: state.universe,
+          galaxies: state.galaxies,
+          systems: [
+            ...state.systems,
+            { id: "sys-recovered", name: "Recovered", universeId: "u-live", galaxyId: "gal-1", isDefault: false },
+          ],
+        };
+      },
+      getState: () => state,
+      dispatch: (action) => {
+        state = workspaceReducer(state, action);
+      },
+      onHierarchyRefreshStateChange: (next) => hierarchyStates.push(next),
+      onAccessEnded: (payload) => { endedPayload = payload; },
+    });
+
+    // Transient 503 reports failed without wiping workspace.
+    await controller.handleHierarchyUpdated({ universeId: "u-live" });
+    expect(hierarchyStates.at(-1)).toEqual({ universeId: "u-live", status: "failed" });
+    expect(endedPayload).toBeNull();
+
+    // Manual retry succeeds and clears failure state.
+    mode = "ok";
+    await controller.refreshHierarchy();
+    expect(hierarchyStates.at(-1)).toEqual({ universeId: "u-live", status: "current" });
+    expect(state.systems.some((s) => s.id === "sys-recovered")).toBe(true);
+
+    // Stale in-flight response after user switched universe or logged out is ignored.
+    const staleDeferred = createDeferred();
+    const staleController = createLiveSyncController({
+      liveClient: createMockLiveClient("connected"),
+      fetchSystemSnapshot: async () => ({ revision: 2, graph: { stars: [], connections: [] } }),
+      fetchUniverse: () => staleDeferred.promise,
+      getState: () => state,
+      dispatch: (action) => {
+        state = workspaceReducer(state, action);
+      },
+    });
+    const stalePromise = staleController.handleHierarchyUpdated({ universeId: "u-live" });
+    state = createWorkspaceState(); // Logged out to sandbox mid-flight.
+    staleDeferred.resolve({
+      universe: { id: "u-live", name: "Should Not Apply", roomCode: "K4M9PT", viewerAccess: "key" },
+      galaxies: [{ id: "gal-stale", name: "Stale", universeId: "u-live" }],
+      systems: [],
+    });
+    await stalePromise;
+    expect(state.mode).toBe("sandbox");
+    expect(state.galaxies.some((g) => g.id === "gal-stale")).toBe(false);
+
+    // 401 on live hierarchy GET triggers 4401 access ended.
+    state = createLiveWorkspaceFixture({ mode: "viewer" });
+    mode = "fail-401";
+    await controller.handleHierarchyUpdated({ universeId: "u-live" });
+    expect(endedPayload).toEqual({ code: 4401, reason: "access-ended" });
+  });
+});
+
+describe("hierarchy rename reducer, live sync idempotency, and role guards", () => {
+  test("rename-universe, rename-galaxy, and rename-system preserve graphs, revisions, dirty drafts, starColors, and navigation", () => {
+    let state = createLiveWorkspaceFixture({ mode: "owner" });
+    state = workspaceReducer(state, {
+      type: "apply-live-snapshot",
+      systemId: "sys-1",
+      revision: 2,
+      graph: {
+        stars: [
+          {
+            id: "st-1",
+            name: "Vega",
+            galaxyId: "gal-1",
+            systemId: "sys-1",
+            position: { x: 18, y: 26 },
+            color: "sky",
+          },
+        ],
+        connections: [],
+      },
+    });
+    state = workspaceReducer(state, {
+      type: "update-star",
+      systemId: "sys-1",
+      starId: "st-1",
+      name: "Unsaved Draft Star",
+      color: "gold",
+    });
+
+    const beforeGraphs = state.graphs;
+    const beforeRevisions = state.revisions;
+    const beforeLoadState = state.systemLoadState;
+    const beforeEditVersions = state.editVersions;
+    const beforeDirtySystems = state.dirtySystems;
+    const beforeStarColors = state.starColors;
+    const beforeNavigation = state.navigation;
+
+    state = workspaceReducer(state, {
+      type: "rename-universe",
+      id: "u-live",
+      name: "  Observatory North  ",
+    });
+    state = workspaceReducer(state, {
+      type: "rename-galaxy",
+      id: "gal-1",
+      name: "  Core Research  ",
+    });
+    state = workspaceReducer(state, {
+      type: "rename-system",
+      id: "sys-1",
+      name: "  Alpha Archive  ",
+    });
+
+    expect(state.universe.name).toBe("Observatory North");
+    expect(state.galaxies.find((g) => g.id === "gal-1")?.name).toBe("Core Research");
+    expect(state.systems.find((s) => s.id === "sys-1")).toMatchObject({
+      id: "sys-1",
+      name: "Alpha Archive",
+      isDefault: true,
+      galaxyId: "gal-1",
+      universeId: "u-live",
+    });
+
+    // Reference equality on all non-hierarchy slices guarantees zero draft or revision loss.
+    expect(state.graphs).toBe(beforeGraphs);
+    expect(state.revisions).toBe(beforeRevisions);
+    expect(state.systemLoadState).toBe(beforeLoadState);
+    expect(state.editVersions).toBe(beforeEditVersions);
+    expect(state.dirtySystems).toBe(beforeDirtySystems);
+    expect(state.starColors).toBe(beforeStarColors);
+    expect(state.navigation).toBe(beforeNavigation);
+
+    // Invalid, unchanged, or mismatched-ID renames return exact same state reference.
+    for (const invalidAction of [
+      { type: "rename-universe", name: "Observatory North" },
+      { type: "rename-universe", name: "   " },
+      { type: "rename-universe", name: "U".repeat(121) },
+      { type: "rename-universe", id: "u-other", name: "Wrong Universe" },
+      { type: "rename-galaxy", id: "gal-1", name: "Core Research" },
+      { type: "rename-galaxy", id: "gal-missing", name: "Missing" },
+      { type: "rename-system", id: "sys-1", name: "Alpha Archive" },
+      { type: "rename-system", id: "sys-1", name: "" },
+      { type: "rename-system", id: "sys-1", name: "S".repeat(121) },
+    ]) {
+      expect(workspaceReducer(state, invalidAction)).toBe(state);
+    }
+
+    // Incoming hierarchy.updated echo with the same renamed titles is completely idempotent.
+    const afterEcho = workspaceReducer(state, {
+      type: "merge-hierarchy",
+      universe: state.universe,
+      galaxies: state.galaxies,
+      systems: state.systems,
+    });
+    expect(afterEcho).toBe(state);
+  });
+
+  test("rejects local rename-* for viewers while still applying incoming live merge-hierarchy renames", () => {
+    let viewerState = createLiveWorkspaceFixture({ mode: "viewer" });
+    expect(viewerState.permissions.canEdit).toBe(false);
+
+    expect(workspaceReducer(viewerState, { type: "rename-universe", name: "Blocked" })).toBe(viewerState);
+    expect(workspaceReducer(viewerState, { type: "rename-galaxy", id: "gal-1", name: "Blocked" })).toBe(viewerState);
+    expect(workspaceReducer(viewerState, { type: "rename-system", id: "sys-1", name: "Blocked" })).toBe(viewerState);
+
+    // Simulated Sandbox viewer is also blocked.
+    const sandboxViewer = workspaceReducer(createWorkspaceState(), {
+      type: "set-sandbox-role",
+      role: "viewer",
+    });
+    expect(workspaceReducer(sandboxViewer, { type: "rename-universe", name: "Blocked" })).toBe(sandboxViewer);
+
+    // Live viewer DOES receive owner renames via merge-hierarchy (hierarchy.updated).
+    viewerState = workspaceReducer(viewerState, {
+      type: "merge-hierarchy",
+      universe: { ...viewerState.universe, name: "Live Observatory" },
+      galaxies: [{ id: "gal-1", name: "Live Core", universeId: "u-live" }],
+      systems: [
+        { id: "sys-1", name: "Live Alpha", universeId: "u-live", galaxyId: "gal-1", isDefault: true, revision: 2 },
+        { id: "sys-2", name: "Live Beta", universeId: "u-live", galaxyId: "gal-1", isDefault: false, revision: 1 },
+      ],
+    });
+    expect(viewerState.universe.name).toBe("Live Observatory");
+    expect(viewerState.galaxies[0].name).toBe("Live Core");
+    expect(viewerState.systems.map((s) => s.name)).toEqual(["Live Alpha", "Live Beta"]);
+  });
+
+  test("executeEntityRename coordinates live PATCH, 401 kick-out, inline error rethrow, sandbox local rename, and viewer rejection", async () => {
+    let state = createLiveWorkspaceFixture({ mode: "owner" });
+    const apiCalls = [];
+    const renamedEvents = [];
+    const unauthorizedEvents = [];
+
+    const hierarchyApi = {
+      async renameUniverse(id, name) {
+        apiCalls.push(["universe", id, name]);
+        return { universe: { ...state.universe, id, name } };
+      },
+      async renameGalaxy(id, name) {
+        apiCalls.push(["galaxy", id, name]);
+        return { galaxy: { id, name, universeId: "u-live" } };
+      },
+      async renameSystem(id, name) {
+        apiCalls.push(["system", id, name]);
+        if (name === "Trigger 401") {
+          throw new ApiClientError({ status: 401, code: "UNAUTHORIZED", message: "Expired." });
+        }
+        if (name === "Trigger 503") {
+          throw new ApiClientError({ status: 503, code: "DATABASE_UNAVAILABLE", message: "Database down." });
+        }
+        return { system: { id, name, galaxyId: "gal-1", universeId: "u-live", isDefault: true } };
+      },
+    };
+
+    const dispatch = (action) => {
+      state = workspaceReducer(state, action);
+    };
+
+    await executeEntityRename({
+      mode: "owner",
+      canEdit: true,
+      kind: "universe",
+      targetId: "u-live",
+      name: "  Zenith Prime  ",
+      hierarchyApi,
+      dispatch,
+      onRenamed: (evt) => renamedEvents.push(evt),
+    });
+    await executeEntityRename({
+      mode: "owner",
+      canEdit: true,
+      kind: "galaxy",
+      targetId: "gal-1",
+      name: "  Deep Core  ",
+      hierarchyApi,
+      dispatch,
+      onRenamed: (evt) => renamedEvents.push(evt),
+    });
+    await executeEntityRename({
+      mode: "owner",
+      canEdit: true,
+      kind: "system",
+      targetId: "sys-1",
+      name: "  Alpha Prime  ",
+      hierarchyApi,
+      dispatch,
+      onRenamed: (evt) => renamedEvents.push(evt),
+    });
+
+    expect(apiCalls).toEqual([
+      ["universe", "u-live", "Zenith Prime"],
+      ["galaxy", "gal-1", "Deep Core"],
+      ["system", "sys-1", "Alpha Prime"],
+    ]);
+    expect(state.universe.name).toBe("Zenith Prime");
+    expect(state.galaxies[0].name).toBe("Deep Core");
+    expect(state.systems[0].name).toBe("Alpha Prime");
+    expect(renamedEvents).toHaveLength(3);
+
+    // Non-401 error rethrows so RenameEntityDialog keeps input intact and displays role="alert".
+    await expect(executeEntityRename({
+      mode: "owner",
+      canEdit: true,
+      kind: "system",
+      targetId: "sys-1",
+      name: "Trigger 503",
+      hierarchyApi,
+      dispatch,
+    })).rejects.toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
+    expect(state.systems[0].name).toBe("Alpha Prime");
+
+    // 401 triggers handleLiveAccessEnded({ code: 4401 }) cleanly without throwing an inline form error.
+    const authRes = await executeEntityRename({
+      mode: "owner",
+      canEdit: true,
+      kind: "system",
+      targetId: "sys-1",
+      name: "Trigger 401",
+      hierarchyApi,
+      dispatch,
+      onUnauthorized: (evt) => unauthorizedEvents.push(evt),
+    });
+    expect(authRes).toBeNull();
+    expect(unauthorizedEvents).toEqual([{ code: 4401 }]);
+
+    // Sandbox mode dispatches locally with zero network calls.
+    const callCountBeforeSandbox = apiCalls.length;
+    let sandboxState = createWorkspaceState();
+    await executeEntityRename({
+      mode: "sandbox",
+      canEdit: true,
+      kind: "galaxy",
+      targetId: sandboxState.galaxies[0].id,
+      name: "Sandbox Galaxy Renamed",
+      hierarchyApi,
+      dispatch: (action) => {
+        sandboxState = workspaceReducer(sandboxState, action);
+      },
+    });
+    expect(apiCalls).toHaveLength(callCountBeforeSandbox);
+    expect(sandboxState.galaxies[0].name).toBe("Sandbox Galaxy Renamed");
+
+    // Viewer mode never calls API or dispatches.
+    const viewerRes = await executeEntityRename({
+      mode: "viewer",
+      canEdit: false,
+      kind: "universe",
+      targetId: "u-live",
+      name: "Should Not Run",
+      hierarchyApi,
+      dispatch,
+    });
+    expect(viewerRes).toBeNull();
+    expect(apiCalls).toHaveLength(callCountBeforeSandbox);
+  });
+
+  test("WayfinderRail renders rename buttons only when editable and omits them for viewers", () => {
+    const baseProps = {
+      universe: { id: "u-1", name: "Observatory" },
+      galaxies: [{ id: "gal-1", name: "Core", universeId: "u-1" }],
+      systems: [{ id: "sys-1", name: "Alpha", galaxyId: "gal-1", universeId: "u-1", isDefault: true }],
+      activeGalaxyId: "gal-1",
+      onRenameEntity: () => {},
+    };
+
+    const ownerHtml = renderToStaticMarkup(createElement(WayfinderRail, {
+      ...baseProps,
+      canEdit: true,
+    }));
+    expect(ownerHtml).toContain('aria-label="Rename Observatory"');
+    expect(ownerHtml).toContain('aria-label="Rename Core"');
+    expect(ownerHtml).toContain('aria-label="Rename Alpha"');
+
+    const viewerHtml = renderToStaticMarkup(createElement(WayfinderRail, {
+      ...baseProps,
+      canEdit: false,
+    }));
+    expect(viewerHtml).not.toContain("tree-row-action");
+    expect(viewerHtml).not.toContain('aria-label="Rename ');
   });
 });

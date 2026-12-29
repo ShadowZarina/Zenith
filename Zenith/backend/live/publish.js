@@ -1,5 +1,6 @@
 import {
-  collections, isDomainId, isRevision, systemUpdatedEvent, UNIVERSE_SCHEMA_VERSION, universeStates,
+  collections, hierarchyUpdatedEvent, isDomainId, isRevision, systemUpdatedEvent,
+  UNIVERSE_SCHEMA_VERSION, universeStates,
 } from "../contracts/model.js";
 import { logDatabaseError } from "../http.js";
 import { WS_CLOSE_CODES, WS_CLOSE_REASONS } from "./constants.js";
@@ -60,5 +61,52 @@ export function createPublishHandler({ getDatabase, registry, lifecycle, getNow 
     }
   }
 
-  return { onSystemUpdated };
+  async function onHierarchyUpdated(event) {
+    if (!isDomainId(event?.universeId)) {
+      return;
+    }
+
+    if (registry.getUniverseSockets(event.universeId).length === 0) {
+      return;
+    }
+
+    let universe;
+    try {
+      universe = await getDatabase().collection(collections.universes).findOne(
+        { _id: event.universeId, schemaVersion: UNIVERSE_SCHEMA_VERSION },
+        { projection: PUBLISH_PROJECTION },
+      );
+    } catch (error) {
+      logDatabaseError("livePublishHierarchy", error);
+      for (const socket of registry.getUniverseSockets(event.universeId)) {
+        lifecycle.closeSocket(socket, 1011, "Live refresh required");
+      }
+      return;
+    }
+
+    if (!universe || universe.state === universeStates.deleting) {
+      lifecycle.closeUniverse(
+        event.universeId,
+        WS_CLOSE_CODES.UNIVERSE_DELETED,
+        WS_CLOSE_REASONS.UNIVERSE_DELETED,
+      );
+      return;
+    }
+
+    const sockets = registry.getUniverseSockets(event.universeId);
+    if (sockets.length === 0) return;
+
+    const now = getNow();
+    const payload = JSON.stringify(hierarchyUpdatedEvent(event.universeId));
+    for (const socket of sockets) {
+      if (!registry.hasSocket(socket)) continue;
+      if (!isSocketGrantCurrent(socket.data, universe, now)) {
+        lifecycle.closeSocket(socket, WS_CLOSE_CODES.ACCESS_ENDED, WS_CLOSE_REASONS.ACCESS_ENDED);
+        continue;
+      }
+      sendLiveMessage(registry, socket, payload);
+    }
+  }
+
+  return { onSystemUpdated, onHierarchyUpdated };
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { requireSession } from "../access/authorization.js";
 import { hasFields } from "../access/credentials.js";
 import { ApiError } from "../contracts/errors.js";
-import { projectSystem, validateName } from "../contracts/model.js";
+import { hierarchyUpdatedEvent, projectSystem, validateName } from "../contracts/model.js";
 import { readJson, successResponse } from "../http.js";
 import { updateUniverse } from "../universes/repository.js";
 
@@ -19,7 +19,7 @@ export function newSystem(galaxy, name, isDefault, now) {
   };
 }
 
-export async function createSystem(database, request, galaxyId) {
+export async function createSystem(database, request, galaxyId, onHierarchyUpdated) {
   const name = await readName(request);
   const { result } = await updateUniverse(database,
     () => requireSession(database, request),
@@ -33,5 +33,13 @@ export async function createSystem(database, request, galaxyId) {
         result: { system: projectSystem(system) },
       };
     });
+  if (onHierarchyUpdated) {
+    try {
+      await onHierarchyUpdated(hierarchyUpdatedEvent(result.system.universeId));
+    } catch {
+      // Notification failure cannot undo an acknowledged write.
+      console.error("Zenith hierarchy update notification failed.");
+    }
+  }
   return successResponse(result, { status: 201 });
 }

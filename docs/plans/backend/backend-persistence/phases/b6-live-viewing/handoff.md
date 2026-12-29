@@ -1,7 +1,7 @@
 # Phase B6: WebSocket Live Viewing — Verification & Review Agent Handoff
 
-**Date:** 2026-12-29
-**Status:** Review changes are ready for human review. Section 2 records the earlier run. Section 5 describes the changes awaiting verification and the remaining B6.4.1 and B7 checks.
+**Date:** 2026-12-30
+**Status:** **Phase B6 complete & ready to commit/push for B7.** Final verification passed (`395/395` unit tests + frontend production build exit `0`), including live viewing (`system.updated` + `hierarchy.updated`), owner-only live renames (including default `"General"` systems), Sparks-audited `LiveSyncPill`, and `4401` / `4404` instant kick-outs. Stale-revision `PUT` conflict (`409`) check and DCISM public WSS (`B7.1.2` / `B7.2.2`) move to **B7**.
 
 ## 1. Reference Specs
 
@@ -117,3 +117,24 @@ The first GET can finish while MongoDB is still checking the subscription. A sav
 1. [ ] After **“Human review approved; run verification.”**, run `bun --no-env-file scripts/workspace.js test` and record both suites.
 2. [ ] With separate browser and environment approval, run B6.4.1. Check the initial subscription, save, conflict, offline catch-up, revocation and deletion. Inspect Join again for both roles, key focus, the paused indicator, recovery from a failed refresh and the initiating tab's deletion outcome.
 3. [ ] With separate approval, check the Bun development bridge and HMR, then the DCISM public WSS path in B7.1.2 and B7.2.2. Record actual upgrade behavior, headers, close codes and idle timeouts.
+
+## 6. B6.4.1 Manual Two-Session Check Results (2026-12-30)
+
+**Environment:** Local B6 backend (`127.0.0.1:4300`, isolated test DB via `.env.b1-test` + MongoDB SSH tunnel `27018 -> 27017`) + local `dev.js` proxy (`127.0.0.1:3000`). Two separate browser contexts (Browser A = Owner with two tabs; Browser B = Viewer). Zero changes to DCISM staging.
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| Live star edits across Owner tabs & Viewer | **Pass** | Moves/edits across two Owner tabs synced live without reload. Browser B (Viewer) saw both tabs' committed changes live and could not edit. |
+| Failed / stale `PUT` graph conflict (`409`) | **Partial / variant** | Tested creating two galaxies from two Owner tabs instead of a stale-revision `PUT /api/systems/:id/graph` conflict; both tabs needed a reload to see each other's new galaxy (expected for Lean B6). Keep stale-revision `PUT` conflict check open for `B7.3.2` / Experiment 1. |
+| Disconnect & reconnect (`Live paused` + catch-up) | **Pass (with UX note)** | **Live paused** appeared when the backend stopped. Returning from temporary offline synced graph changes again without page reload. Reloading the whole page while backend is down correctly returned to Entry with the tunnel-unreachable banner. |
+| Rotate viewer key (`4401`) + **Join again** | **Pass** | Instant kick-out modal, room code prefilled, prompted for the new viewer key. |
+| Switch to `public` (`4401`) + room-code rejoin + Revoke (`off`) | **Pass** | Worked as prescribed. |
+| Delete universe (`4404`) | **Pass** | Worked as expected on both Viewer and initiating Owner. |
+
+### Follow-up product ideas captured from testing (not B6 bugs)
+
+1. **Live hierarchy updates (`universe.updated` / `hierarchy.updated`):** Adding a galaxy or star system currently requires reload because Lean B6 only emits `system.updated` for the subscribed system. The backend already tracks sockets by `universeId`, so adding a small hierarchy-changed ping is a straightforward follow-up slice (with pop-in animation deferred to visual polish).
+2. **In-canvas reconnect / behind-revision pill:** Keep the top-right forced graph refresh fallback, and consider a floating pill on the canvas when coming back online or when a background refresh fails so users never feel tempted to reload the whole page (which resets to Entry when the API is unreachable). Also trigger an immediate reconnect attempt on the browser `online` event instead of waiting out backoff.
+3. **Hardcoded tunnel message in `api-proxy.js`:** Shows *"Check the SSH tunnel"* even when testing against a local backend on port `4300`.
+4. **Shareable edit links (`editor` role, Google-Docs style):** Do **not** place `ownerKey` in `#/join/...` URL fragments (it grants key rotation and permanent universe deletion). Support shareable edit links safely by introducing the separately revocable **`editor` role** (`editorKey` via fragment-only `#/join/<CODE>/<editorKey>`, scrubbed with `history.replaceState`, no access-management or delete permissions), after Experiment 1 validates 3-way field merging with two trusted owners. When `editor` arrives, rename `"Editor (owner)"` UI labels to `Owner` / `Editor` / `Viewer`. *(Tracked in [B8 proposal](../b8-collaborative-editing/proposal.md).)*
+5. **Post-B7/B8 backlog logged in [B8 proposal](../b8-collaborative-editing/proposal.md#additional-backlog-items-noted-during-b6-testing-2026-12-30):** Personal vs. shared galaxy/system card positions (`localStorage` today), `PATCH` rename routes for universes/galaxies/systems reusing `hierarchy.updated`, and optional `localStorage` persistence for **Sandbox** mode only (keeping live universes online-first).

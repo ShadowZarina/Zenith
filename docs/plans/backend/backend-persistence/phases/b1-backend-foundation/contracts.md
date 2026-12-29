@@ -82,7 +82,7 @@ Public projections from `Zenith/backend/contracts/model.js` use explicit allowli
 
 P0's `getNavigationContext` consumes `{ universe, galaxies, systems }` directly. Systems gain `universeId` and `isDefault` as additive properties. The graph remains exactly the P0 canvas object, while revision and persistent hierarchy metadata belong to the API/application state. No frontend fixture, viewport, selected node, measured dimensions, React Flow data, constellation records or simulated roles belong in MongoDB.
 
-Each galaxy is created with exactly one default system named `General`, at revision 0 with empty graph. B4 adds its galaxy and default system in the same guarded aggregate replacement; the aggregate validator rejects missing or duplicated defaults. Additional systems are `isDefault: false`; hierarchy queries use the authorized universe's embedded arrays and constrain the relevant parent. Galaxy/system ownership is immutable in this version.
+Each galaxy is created with exactly one default system named `General`, at revision 0 with empty graph. B4 adds its galaxy and default system in the same guarded aggregate replacement; the aggregate validator rejects missing or duplicated defaults. The owner may rename a default system later while keeping `isDefault: true` unique per galaxy. Additional systems are `isDefault: false`; hierarchy queries use the authorized universe's embedded arrays and constrain the relevant parent. Galaxy/system ownership is immutable in this version.
 
 ### Universe capacity and autosave costs
 
@@ -162,6 +162,9 @@ The shared fence prevents a save prepared before logout, revocation or deletion 
 | --- | --- | --- |
 | `POST /api/universes/:id/galaxies` (201) | `{ name }` | `{ galaxy, system }` (default `General`) |
 | `POST /api/galaxies/:id/systems` (201) | `{ name }` | `{ system }` |
+| `PATCH /api/universes/:id` (200) | `{ name }` | `{ universe }` (owner-only; emits `hierarchy.updated`) |
+| `PATCH /api/galaxies/:id` (200) | `{ name }` | `{ galaxy }` (owner-only; emits `hierarchy.updated`) |
+| `PATCH /api/systems/:id` (200) | `{ name }` | `{ system }` (owner-only; keeps `revision`/`graph`/`isDefault`; emits `hierarchy.updated`) |
 | `GET /api/systems/:id` (200) | No body | `{ system, revision, graph }` |
 | `PUT /api/systems/:id/graph` (200) | `{ expectedRevision, stars, connections }` | `{ system, revision, graph }` committed snapshot |
 
@@ -219,7 +222,13 @@ After an acknowledged revision commit emit `systemUpdatedEvent(universeId, syste
 {"type":"system.updated","universeId":"demo-universe","systemId":"school-general","revision":1}
 ```
 
-Keep events scoped to authorized subscribers and revalidate session expiry, revocation, credential version and active universe before delivering. Close affected sockets on logout, rotation/recovery or deletion; close expired sockets even if idle. Never deliver graph data on the socket, publish on a failed save, or allow a viewer to mutate from a frame. Client subscribes before refreshing the authorized GET snapshot, reconciles any announced newer revision during the fetch, refetches on reconnect, and ignores stale responses. The committed graph remains authoritative. No simultaneous editing or cross-instance event delivery in this release.
+After an acknowledged galaxy or star system creation emit `hierarchyUpdatedEvent(universeId)` to all authorized sockets in that universe (including sockets on the Universe or Galaxy screen with no subscribed star system), so clients refetch `GET /api/universes/:id` and merge new galaxies/systems without discarding loaded graphs or unsaved drafts:
+
+```json
+{"type":"hierarchy.updated","universeId":"demo-universe"}
+```
+
+Keep events scoped to authorized subscribers and revalidate session expiry, revocation, credential version and active universe before delivering. Close affected sockets on logout, rotation/recovery or deletion; close expired sockets even if idle. Never deliver graph data on the socket, publish on a failed save, or allow a viewer to mutate from a frame. Client subscribes before refreshing the authorized GET snapshot, reconciles any announced newer revision during the fetch, refetches on reconnect (and retries immediately on the browser `online` event), and ignores stale responses. The committed graph remains authoritative. No simultaneous editing or cross-instance event delivery in this release.
 
 Sending `subscribe` starts authorization. The client can load the graph immediately, then refreshes on every matching `subscribed` acknowledgement to cover commits before registration. An acknowledgement and a newer revision during the same GET share one follow-up. If delivery drops or the grant lookup fails after a commit, close affected sockets with `1011` so they can resubscribe and catch up. A failed refresh of a loaded graph keeps the last snapshot visible with a retry action.
 

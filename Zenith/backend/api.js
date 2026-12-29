@@ -12,6 +12,7 @@ import { createUniverse } from "./universes/create.js";
 import { readCurrentSession, readUniverse } from "./universes/read.js";
 import { createGalaxy } from "./hierarchy/create-galaxy.js";
 import { createSystem } from "./hierarchy/create-system.js";
+import { renameGalaxy, renameSystem, renameUniverse } from "./hierarchy/rename.js";
 import { readSystem } from "./graph/read-system.js";
 import { saveSystem } from "./graph/save-system.js";
 
@@ -25,6 +26,7 @@ export function createApiHandler({
   getDatabase,
   getProductDatabase: database = createProductDatabase(getDatabase),
   onSystemUpdated,
+  onHierarchyUpdated,
   onSessionClosed,
   onAccessChanged,
   onUniverseDeleted,
@@ -56,18 +58,26 @@ export function createApiHandler({
     if (galaxy && isDomainId(galaxy[1])) {
       if (method !== "POST") return methodNotAllowed("POST");
       security.requireMutation(request);
-      return createGalaxy(await database(), request, galaxy[1]);
+      return createGalaxy(await database(), request, galaxy[1], onHierarchyUpdated);
     }
     const system = /^\/api\/galaxies\/([^/]+)\/systems$/.exec(pathname);
     if (system && isDomainId(system[1])) {
       if (method !== "POST") return methodNotAllowed("POST");
       security.requireMutation(request);
-      return createSystem(await database(), request, system[1]);
+      return createSystem(await database(), request, system[1], onHierarchyUpdated);
+    }
+    const galaxyItem = /^\/api\/galaxies\/([^/]+)$/.exec(pathname);
+    if (galaxyItem && isDomainId(galaxyItem[1])) {
+      if (method !== "PATCH") return methodNotAllowed("PATCH");
+      security.requireMutation(request);
+      return renameGalaxy(await database(), request, galaxyItem[1], onHierarchyUpdated);
     }
     const snapshot = /^\/api\/systems\/([^/]+)$/.exec(pathname);
     if (snapshot && isDomainId(snapshot[1])) {
-      if (method !== "GET") return methodNotAllowed("GET");
-      return readSystem(await database(), request, snapshot[1]);
+      if (method === "GET") return readSystem(await database(), request, snapshot[1]);
+      if (method !== "PATCH") return methodNotAllowed("GET, PATCH");
+      security.requireMutation(request);
+      return renameSystem(await database(), request, snapshot[1], onHierarchyUpdated);
     }
     const graph = /^\/api\/systems\/([^/]+)\/graph$/.exec(pathname);
     if (graph && isDomainId(graph[1])) {
@@ -84,7 +94,11 @@ export function createApiHandler({
     const match = /^\/api\/universes\/([^/]+)$/.exec(pathname);
     if (match && isDomainId(match[1])) {
       if (method === "GET") return readUniverse(await database(), request, match[1]);
-      if (method !== "DELETE") return methodNotAllowed("GET, DELETE");
+      if (method === "PATCH") {
+        security.requireMutation(request);
+        return renameUniverse(await database(), request, match[1], onHierarchyUpdated);
+      }
+      if (method !== "DELETE") return methodNotAllowed("GET, PATCH, DELETE");
       security.requireBodylessMutation(request);
       return markUniverseDeleting(await database(), request, match[1], onUniverseDeleted);
     }

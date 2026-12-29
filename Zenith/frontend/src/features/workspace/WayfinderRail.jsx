@@ -4,12 +4,18 @@ import {
   Globe,
   Orbit,
   PanelLeftClose,
+  Pencil,
   Plus,
   Search,
   Sparkles,
 } from "lucide-react";
 import { STAR_COLOR_HEX } from "../../api/index.js";
-import { Button } from "../../components/ui/index.js";
+import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "../../components/ui/index.js";
 import { getConstellations } from "../canvas-prototype/graph/graph.js";
 import { getSystemCounts } from "../../app/session-state.js";
 import { computeStarDegrees } from "./constants.js";
@@ -57,14 +63,18 @@ export function WayfinderRail({
   selectedGalaxyId = null,
   selectedSystemId = null,
   canEdit = false,
+  canRename,
   onSelectUniverse,
   onSelectGalaxy,
   onSelectSystem,
   onSelectStar,
   onNavigateLevel,
   onAddEntity,
+  onRenameEntity,
+  portalContainer,
 }) {
   const isMobile = useIsMobileViewport(mobilePreview);
+  const allowRename = Boolean((canRename ?? canEdit) && typeof onRenameEntity === "function");
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState(() => {
     const initial = { universe: true };
@@ -117,6 +127,7 @@ export function WayfinderRail({
     built.push({
       key: universeKey,
       kind: "universe",
+      id: universe?.id ?? null,
       label: universeName,
       depth: 0,
       parentKey: null,
@@ -365,6 +376,13 @@ export function WayfinderRail({
       }
       return;
     }
+    if (event.key === "F2") {
+      if (allowRename && (row.kind === "universe" || row.kind === "galaxy" || row.kind === "system")) {
+        event.preventDefault();
+        onRenameEntity({ kind: row.kind, id: row.id, name: row.label });
+      }
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       activateRow(row);
@@ -537,6 +555,33 @@ export function WayfinderRail({
 
                     {row.meta ? (
                       <span className="tree-meta" title={row.metaTitle}>{row.meta}</span>
+                    ) : null}
+
+                    {allowRename && (row.kind === "universe" || row.kind === "galaxy" || row.kind === "system") ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              tabIndex={isTabStop ? 0 : -1}
+                              className="tree-row-action"
+                              aria-label={`Rename ${row.label}`}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.stopPropagation();
+                                }
+                              }}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onRenameEntity({ kind: row.kind, id: row.id, name: row.label });
+                              }}
+                            >
+                              <Pencil size={11.5} strokeWidth={1.6} aria-hidden="true" />
+                            </button>
+                          }
+                        />
+                        <TooltipContent container={portalContainer}>Rename</TooltipContent>
+                      </Tooltip>
                     ) : null}
                   </div>
                 );

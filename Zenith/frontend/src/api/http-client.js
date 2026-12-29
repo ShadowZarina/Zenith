@@ -272,6 +272,42 @@ export function createLiveApi({ fetchImpl = fetch } = {}) {
           body: { name },
         });
       },
+
+      /**
+       * @param {string} universeId
+       * @param {string} name
+       * @returns {Promise<{ universe: import("./types.js").UniverseProjection }>}
+       */
+      renameUniverse(universeId, name) {
+        return requestData(`/api/universes/${encodeURIComponent(universeId)}`, {
+          method: "PATCH",
+          body: { name },
+        });
+      },
+
+      /**
+       * @param {string} galaxyId
+       * @param {string} name
+       * @returns {Promise<{ galaxy: import("./types.js").GalaxyProjection }>}
+       */
+      renameGalaxy(galaxyId, name) {
+        return requestData(`/api/galaxies/${encodeURIComponent(galaxyId)}`, {
+          method: "PATCH",
+          body: { name },
+        });
+      },
+
+      /**
+       * @param {string} systemId
+       * @param {string} name
+       * @returns {Promise<{ system: import("./types.js").SystemProjection }>}
+       */
+      renameSystem(systemId, name) {
+        return requestData(`/api/systems/${encodeURIComponent(systemId)}`, {
+          method: "PATCH",
+          body: { name },
+        });
+      },
     },
 
     graph: {

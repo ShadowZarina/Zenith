@@ -30,14 +30,15 @@
 - **Server -> Client JSON:**
   - `{"type":"subscribed","universeId":"<id>","systemId":"<id>"}`
   - `{"type":"system.updated","universeId":"<id>","systemId":"<id>","revision":<int>}`
+  - `{"type":"hierarchy.updated","universeId":"<id>"}` (added 2026-12-30 after `B6.4.1` testing; sent to all authorized sockets in the universe after `createGalaxy` / `createSystem` commits so clients refetch `GET /api/universes/:id` and merge without discarding loaded graphs or dirty drafts)
   - `{"type":"error","error":{"code":"<code>","message":"<safe message>"}}`
 - **Socket state (in memory only, zero secrets):** `{ socketId, universeId, sessionId, role, credentialVersion, expiresAt, subscribedSystemId }`. Never store raw cookies or `tokenVerifier` strings.
 
 ### Synchronization and delivery failures
 
 - Send `subscribe` before starting the initial GET. Each matching `subscribed` acknowledgement triggers a catch-up GET, including the first acknowledgement on an open socket. A save may land while the server checks access. If a GET is already running, combine the catch-up and any newer revision announcements into one follow-up.
-- A dropped message or a failed publish-time grant lookup closes the affected socket with `1011`, prompting reconnect and catch-up. A failed refresh of a previously loaded graph shows **Live paused** and offers **Retry graph refresh** in the sync details.
-- On an unexpected disconnect, check `GET /api/sessions/current` because the browser can hide a rejected upgrade's HTTP status. Stop on a missing or changed session. A temporary HTTP failure keeps the retry scheduled. Use 1, 2, 4, 8 and 15 second delays with ±20% jitter capped at 15 seconds.
+- A dropped message or a failed publish-time grant lookup closes the affected socket with `1011`, prompting reconnect and catch-up. A failed refresh of a previously loaded graph shows **Live paused** and offers **Retry graph refresh** in the sync details. A floating in-canvas sync pill (`LiveSyncPill.jsx`) also surfaces reconnecting, paused, and failed graph/hierarchy refresh actions right on the canvas while keeping the topbar fallback intact.
+- On an unexpected disconnect, check `GET /api/sessions/current` because the browser can hide a rejected upgrade's HTTP status. Stop on a missing or changed session. A temporary HTTP failure keeps the retry scheduled. Use 1, 2, 4, 8 and 15 second delays with ±20% jitter capped at 15 seconds, and retry immediately when the browser fires its `online` event (or when the user clicks the canvas pill action).
 - The development proxy rejects query strings, including a bare `?`, before upgrading. Both entry points require `Upgrade: websocket` and the `upgrade` token in `Connection`.
 
 ## 3. Implementation Split & Ownership

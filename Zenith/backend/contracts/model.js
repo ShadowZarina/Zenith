@@ -144,3 +144,7 @@ export function projectSystemSnapshot(record) {
 export function systemUpdatedEvent(universeId, systemId, revision) {
   return { type: "system.updated", universeId, systemId, revision };
 }
+
+export function hierarchyUpdatedEvent(universeId) {
+  return { type: "hierarchy.updated", universeId };
+}

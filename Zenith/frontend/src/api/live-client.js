@@ -95,6 +95,7 @@ function bindSocketListeners(ws, handlers) {
  * @param {string | null} [options.universeId]
  * @param {(url: string) => any} [options.createWebSocket]
  * @param {{ protocol?: string, host?: string }} [options.location]
+ * @param {{ addEventListener?: (type: string, listener: () => void) => void, removeEventListener?: (type: string, listener: () => void) => void } | null} [options.eventTarget]
  * @param {typeof globalThis.setTimeout} [options.setTimeout]
  * @param {typeof globalThis.clearTimeout} [options.clearTimeout]
  * @param {() => number} [options.random]
@@ -102,6 +103,7 @@ function bindSocketListeners(ws, handlers) {
  * @param {(status: LiveClientStatus) => void} [options.onStatusChange]
  * @param {(payload: { universeId: string, systemId: string }) => void} [options.onSubscribed]
  * @param {(payload: { universeId: string, systemId: string, revision: number }) => void} [options.onSystemUpdated]
+ * @param {(payload: { universeId: string }) => void} [options.onHierarchyUpdated]
  * @param {(payload: { code: 4401 | 4404, reason: "access-ended" | "universe-deleted" }) => void} [options.onAccessEnded]
  * @param {(payload: { code: string, message: string }) => void} [options.onError]
  */
@@ -110,6 +112,9 @@ export function createLiveClient(options = {}) {
   const setTimer = options.setTimeout ?? globalThis.setTimeout.bind(globalThis);
   const clearTimer = options.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
   const random = options.random ?? Math.random;
+  const onlineTarget = options.eventTarget !== undefined
+    ? options.eventTarget
+    : (typeof window !== "undefined" ? window : null);
 
   /** @type {LiveClientStatus} */
   let status = "idle";
@@ -130,6 +135,8 @@ export function createLiveClient(options = {}) {
   let socket = null;
   /** @type {(() => void) | null} */
   let unbindSocket = null;
+  /** @type {(() => void) | null} */
+  let unbindOnline = null;
   /** @type {any} */
   let reconnectTimer = null;
   let checkingSession = false;
@@ -163,6 +170,43 @@ export function createLiveClient(options = {}) {
       }
     }
     return prevSocket;
+  }
+
+  function handleOnline() {
+    reconnectNow();
+  }
+
+  function attachOnlineListener() {
+    if (unbindOnline || !onlineTarget || typeof onlineTarget.addEventListener !== "function") {
+      return;
+    }
+    onlineTarget.addEventListener("online", handleOnline);
+    unbindOnline = () => {
+      if (typeof onlineTarget.removeEventListener === "function") {
+        onlineTarget.removeEventListener("online", handleOnline);
+      }
+    };
+  }
+
+  function detachOnlineListener() {
+    const prevUnbind = unbindOnline;
+    unbindOnline = null;
+    if (prevUnbind) {
+      try {
+        prevUnbind();
+      } catch {
+        // Ignore listener cleanup errors on mocked targets.
+      }
+    }
+  }
+
+  function reconnectNow() {
+    if (!started || status === "revoked") return;
+    if (status === "reconnecting" || status === "disconnected") {
+      cancelReconnectTimer();
+      attempt = 0;
+      openConnection(true);
+    }
   }
 
   /**
@@ -211,6 +255,7 @@ export function createLiveClient(options = {}) {
    */
   function handlePermanentRevocation(code) {
     started = false;
+    detachOnlineListener();
     cancelReconnectTimer();
     const prevSocket = detachCurrentSocket();
     setStatus("revoked");
@@ -294,6 +339,20 @@ export function createLiveClient(options = {}) {
       return;
     }
 
+    if (parsed.type === "hierarchy.updated") {
+      if (typeof parsed.universeId !== "string" || parsed.universeId.length === 0) {
+        return;
+      }
+      const targetUniverseId = expectedUniverseId ?? confirmedUniverseId;
+      if (targetUniverseId && parsed.universeId !== targetUniverseId) {
+        return;
+      }
+      options.onHierarchyUpdated?.({
+        universeId: parsed.universeId,
+      });
+      return;
+    }
+
     if (parsed.type === "error" && parsed.error && typeof parsed.error === "object") {
       options.onError?.({
         code: String(parsed.error.code ?? "LIVE_ERROR"),
@@ -320,6 +379,7 @@ export function createLiveClient(options = {}) {
       url = resolveLiveWebSocketUrl(options.location);
     } catch {
       started = false;
+      detachOnlineListener();
       setStatus("disconnected");
       return;
     }
@@ -373,8 +433,11 @@ export function createLiveClient(options = {}) {
       if (started && (socket !== null || reconnectTimer !== null)) return;
       started = true;
       attempt = 0;
+      attachOnlineListener();
       openConnection(false);
     },
+
+    reconnectNow,
 
     /**
      * Subscribes to live updates for `systemId` (or clears the active subscription
@@ -396,6 +459,7 @@ export function createLiveClient(options = {}) {
 
     disconnect() {
       started = false;
+      detachOnlineListener();
       cancelReconnectTimer();
       const prevSocket = detachCurrentSocket();
       if (status !== "revoked") {

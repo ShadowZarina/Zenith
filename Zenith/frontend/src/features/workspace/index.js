@@ -5,7 +5,13 @@ export { CommandPalette } from "./CommandPalette.jsx";
 export { SharingDrawer } from "./SharingDrawer.jsx";
 export { ConflictDialog } from "./ConflictDialog.jsx";
 export { CreateEntityDialog } from "./CreateEntityDialog.jsx";
+export {
+  RenameEntityDialog,
+  getRenameEntityDialogModel,
+  RENAME_CHAR_COUNT_THRESHOLD,
+} from "./RenameEntityDialog.jsx";
 export { StateOverlays } from "./StateOverlays.jsx";
+export { LiveSyncPill, getLiveSyncPillModel } from "./LiveSyncPill.jsx";
 export { LabDrawer } from "./LabDrawer.jsx";
 export {
   BACKEND_STATE_LIST,

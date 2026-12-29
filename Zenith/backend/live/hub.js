@@ -42,6 +42,7 @@ export function createLiveHub({
     upgrade,
     websocket,
     onSystemUpdated: publish.onSystemUpdated,
+    onHierarchyUpdated: publish.onHierarchyUpdated,
     closeSession: lifecycle.closeSession,
     closeViewerSessions: lifecycle.closeViewerSessions,
     closeOwnerSessionsBelowVersion: lifecycle.closeOwnerSessionsBelowVersion,

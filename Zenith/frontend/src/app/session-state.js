@@ -348,11 +348,207 @@ export function workspaceReducer(state, action) {
       };
     }
 
+    case "merge-hierarchy": {
+      if (
+        !isLiveWorkspaceMode(state.mode)
+        || !state.universe?.id
+        || action.universe?.id !== state.universe.id
+      ) {
+        return state;
+      }
+
+      const nextUniverseName = typeof action.universe.name === "string" && action.universe.name.length > 0
+        ? action.universe.name
+        : state.universe.name;
+      const nextViewerAccess = ["key", "public", "off"].includes(action.universe.viewerAccess)
+        ? action.universe.viewerAccess
+        : state.universe.viewerAccess;
+      const universeChanged = nextUniverseName !== state.universe.name
+        || nextViewerAccess !== state.universe.viewerAccess;
+      const nextUniverse = universeChanged
+        ? {
+          ...state.universe,
+          name: nextUniverseName,
+          ...(nextViewerAccess !== undefined ? { viewerAccess: nextViewerAccess } : {}),
+        }
+        : state.universe;
+
+      const incomingGalaxies = Array.isArray(action.galaxies) ? action.galaxies : [];
+      const incomingGalaxyById = new Map();
+      for (const gal of incomingGalaxies) {
+        if (gal && typeof gal.id === "string" && gal.id.length > 0) {
+          incomingGalaxyById.set(gal.id, gal);
+        }
+      }
+
+      let galaxiesChanged = false;
+      const nextGalaxies = state.galaxies.map((existing) => {
+        const incoming = incomingGalaxyById.get(existing.id);
+        if (!incoming) return existing;
+        const nextName = typeof incoming.name === "string" && incoming.name.length > 0
+          ? incoming.name
+          : existing.name;
+        const nextUniverseId = incoming.universeId ?? existing.universeId ?? state.universe.id;
+        if (nextName === existing.name && nextUniverseId === existing.universeId) {
+          return existing;
+        }
+        galaxiesChanged = true;
+        return {
+          ...existing,
+          name: nextName,
+          universeId: nextUniverseId,
+        };
+      });
+
+      const existingGalaxyIds = new Set(state.galaxies.map((gal) => gal.id));
+      for (const gal of incomingGalaxies) {
+        if (!gal || typeof gal.id !== "string" || gal.id.length === 0 || existingGalaxyIds.has(gal.id)) {
+          continue;
+        }
+        existingGalaxyIds.add(gal.id);
+        galaxiesChanged = true;
+        nextGalaxies.push({
+          id: gal.id,
+          name: typeof gal.name === "string" ? gal.name : "",
+          universeId: gal.universeId ?? state.universe.id,
+        });
+      }
+
+      const incomingSystems = Array.isArray(action.systems) ? action.systems : [];
+      const incomingSystemById = new Map();
+      for (const sys of incomingSystems) {
+        if (sys && typeof sys.id === "string" && sys.id.length > 0) {
+          incomingSystemById.set(sys.id, sys);
+        }
+      }
+
+      let systemsChanged = false;
+      let addedNewSystem = false;
+      let systemMetaChanged = false;
+      const nextGraphs = { ...state.graphs };
+      const nextRevisions = { ...state.revisions };
+      const nextSystemMeta = { ...state.systemMeta };
+      const nextSystemLoadState = { ...state.systemLoadState };
+      const nextSystemLoadErrors = { ...state.systemLoadErrors };
+      const nextEditVersions = { ...state.editVersions };
+
+      const nextSystems = state.systems.map((existing) => {
+        const incoming = incomingSystemById.get(existing.id);
+        if (!incoming) return existing;
+
+        const isLoaded = state.systemLoadState?.[existing.id] === "loaded";
+        if (!isLoaded) {
+          const prevMeta = state.systemMeta?.[existing.id] ?? { starCount: 0, connectionCount: 0 };
+          const nextStarCount = Number.isFinite(incoming.starCount) ? incoming.starCount : prevMeta.starCount;
+          const nextConnCount = Number.isFinite(incoming.connectionCount)
+            ? incoming.connectionCount
+            : prevMeta.connectionCount;
+          if (nextStarCount !== prevMeta.starCount || nextConnCount !== prevMeta.connectionCount) {
+            nextSystemMeta[existing.id] = {
+              starCount: nextStarCount,
+              connectionCount: nextConnCount,
+            };
+            systemMetaChanged = true;
+          }
+        }
+
+        const nextName = typeof incoming.name === "string" && incoming.name.length > 0
+          ? incoming.name
+          : existing.name;
+        const nextIsDefault = incoming.isDefault !== undefined
+          ? Boolean(incoming.isDefault)
+          : Boolean(existing.isDefault);
+        const nextGalaxyId = typeof incoming.galaxyId === "string" && incoming.galaxyId.length > 0
+          ? incoming.galaxyId
+          : existing.galaxyId;
+        const nextUniverseId = incoming.universeId ?? existing.universeId ?? state.universe.id;
+
+        if (
+          nextName === existing.name
+          && nextIsDefault === Boolean(existing.isDefault)
+          && nextGalaxyId === existing.galaxyId
+          && nextUniverseId === existing.universeId
+        ) {
+          return existing;
+        }
+        systemsChanged = true;
+        return {
+          ...existing,
+          name: nextName,
+          isDefault: nextIsDefault,
+          galaxyId: nextGalaxyId,
+          universeId: nextUniverseId,
+        };
+      });
+
+      const existingSystemIds = new Set(state.systems.map((sys) => sys.id));
+      for (const sys of incomingSystems) {
+        if (!sys || typeof sys.id !== "string" || sys.id.length === 0 || existingSystemIds.has(sys.id)) {
+          continue;
+        }
+        existingSystemIds.add(sys.id);
+        systemsChanged = true;
+        addedNewSystem = true;
+        systemMetaChanged = true;
+        nextSystems.push({
+          id: sys.id,
+          name: typeof sys.name === "string" ? sys.name : "",
+          universeId: sys.universeId ?? state.universe.id,
+          galaxyId: sys.galaxyId,
+          isDefault: Boolean(sys.isDefault),
+        });
+        nextGraphs[sys.id] = { stars: [], connections: [] };
+        nextRevisions[sys.id] = Number.isInteger(sys.revision) ? sys.revision : 0;
+        nextSystemLoadState[sys.id] = "idle";
+        nextSystemLoadErrors[sys.id] = null;
+        nextEditVersions[sys.id] = 0;
+        nextSystemMeta[sys.id] = {
+          starCount: Number.isFinite(sys.starCount) ? sys.starCount : 0,
+          connectionCount: Number.isFinite(sys.connectionCount) ? sys.connectionCount : 0,
+        };
+      }
+
+      if (!universeChanged && !galaxiesChanged && !systemsChanged && !addedNewSystem && !systemMetaChanged) {
+        return state;
+      }
+
+      return {
+        ...state,
+        universe: nextUniverse,
+        galaxies: galaxiesChanged ? nextGalaxies : state.galaxies,
+        systems: systemsChanged ? nextSystems : state.systems,
+        ...(systemMetaChanged ? { systemMeta: nextSystemMeta } : {}),
+        ...(addedNewSystem ? {
+          graphs: nextGraphs,
+          revisions: nextRevisions,
+          systemLoadState: nextSystemLoadState,
+          systemLoadErrors: nextSystemLoadErrors,
+          editVersions: nextEditVersions,
+        } : {}),
+      };
+    }
+
     case "add-galaxy": {
       if (!state.permissions?.canEdit) return state;
       const name = typeof action.name === "string" ? action.name.trim() : "";
       if (!name || name.length > LIMITS.MAX_NAME_LENGTH) return state;
-      if (state.galaxies.length >= LIMITS.MAX_GALAXIES || state.systems.length >= LIMITS.MAX_SYSTEMS) {
+      const galaxyAlreadyExists = Boolean(action.id && state.galaxies.some((g) => g.id === action.id));
+      const systemAlreadyExists = Boolean(
+        action.defaultSystemId && state.systems.some((s) => s.id === action.defaultSystemId),
+      );
+      if (galaxyAlreadyExists && systemAlreadyExists) {
+        if (state.systemLoadState?.[action.defaultSystemId] === "idle") {
+          return {
+            ...state,
+            systemLoadState: { ...state.systemLoadState, [action.defaultSystemId]: "loaded" },
+          };
+        }
+        return state;
+      }
+      if (
+        (!galaxyAlreadyExists && state.galaxies.length >= LIMITS.MAX_GALAXIES)
+        || (!systemAlreadyExists && state.systems.length >= LIMITS.MAX_SYSTEMS)
+      ) {
         return state;
       }
       const galaxyId = action.id ?? generateId("gal");
@@ -367,14 +563,24 @@ export function workspaceReducer(state, action) {
       };
       return {
         ...state,
-        galaxies: [...state.galaxies, galaxy],
-        systems: [...state.systems, defaultSystem],
-        graphs: { ...state.graphs, [defaultSystemId]: { stars: [], connections: [] } },
-        revisions: { ...state.revisions, [defaultSystemId]: 0 },
-        systemMeta: { ...state.systemMeta, [defaultSystemId]: { starCount: 0, connectionCount: 0 } },
+        galaxies: galaxyAlreadyExists ? state.galaxies : [...state.galaxies, galaxy],
+        systems: systemAlreadyExists ? state.systems : [...state.systems, defaultSystem],
+        graphs: systemAlreadyExists
+          ? state.graphs
+          : { ...state.graphs, [defaultSystemId]: { stars: [], connections: [] } },
+        revisions: systemAlreadyExists
+          ? state.revisions
+          : { ...state.revisions, [defaultSystemId]: 0 },
+        systemMeta: systemAlreadyExists
+          ? state.systemMeta
+          : { ...state.systemMeta, [defaultSystemId]: { starCount: 0, connectionCount: 0 } },
         systemLoadState: { ...state.systemLoadState, [defaultSystemId]: "loaded" },
-        systemLoadErrors: { ...state.systemLoadErrors, [defaultSystemId]: null },
-        editVersions: { ...state.editVersions, [defaultSystemId]: 0 },
+        systemLoadErrors: systemAlreadyExists
+          ? state.systemLoadErrors
+          : { ...state.systemLoadErrors, [defaultSystemId]: null },
+        editVersions: systemAlreadyExists
+          ? state.editVersions
+          : { ...state.editVersions, [defaultSystemId]: 0 },
       };
     }
 
@@ -383,6 +589,15 @@ export function workspaceReducer(state, action) {
       const name = typeof action.name === "string" ? action.name.trim() : "";
       if (!name || name.length > LIMITS.MAX_NAME_LENGTH) return state;
       if (!state.galaxies.some((galaxy) => galaxy.id === action.galaxyId)) return state;
+      if (action.id && state.systems.some((sys) => sys.id === action.id)) {
+        if (state.systemLoadState?.[action.id] === "idle") {
+          return {
+            ...state,
+            systemLoadState: { ...state.systemLoadState, [action.id]: "loaded" },
+          };
+        }
+        return state;
+      }
       if (state.systems.length >= LIMITS.MAX_SYSTEMS) return state;
       const systemId = action.id ?? generateId("sys");
       const system = {
@@ -401,6 +616,47 @@ export function workspaceReducer(state, action) {
         systemLoadState: { ...state.systemLoadState, [systemId]: "loaded" },
         systemLoadErrors: { ...state.systemLoadErrors, [systemId]: null },
         editVersions: { ...state.editVersions, [systemId]: 0 },
+      };
+    }
+
+    case "rename-universe": {
+      if (!state.permissions?.canEdit || !state.universe) return state;
+      const targetId = action.universeId ?? action.id;
+      if (targetId !== undefined && targetId !== state.universe.id) return state;
+      const name = typeof action.name === "string" ? action.name.trim() : "";
+      if (!name || name.length > LIMITS.MAX_NAME_LENGTH) return state;
+      if (name === state.universe.name) return state;
+      return {
+        ...state,
+        universe: { ...state.universe, name },
+      };
+    }
+
+    case "rename-galaxy": {
+      if (!state.permissions?.canEdit) return state;
+      const galaxyId = action.galaxyId ?? action.id;
+      if (!galaxyId) return state;
+      const name = typeof action.name === "string" ? action.name.trim() : "";
+      if (!name || name.length > LIMITS.MAX_NAME_LENGTH) return state;
+      const index = state.galaxies.findIndex((galaxy) => galaxy.id === galaxyId);
+      if (index === -1 || state.galaxies[index].name === name) return state;
+      return {
+        ...state,
+        galaxies: state.galaxies.map((galaxy, i) => (i === index ? { ...galaxy, name } : galaxy)),
+      };
+    }
+
+    case "rename-system": {
+      if (!state.permissions?.canEdit) return state;
+      const systemId = action.systemId ?? action.id;
+      if (!systemId) return state;
+      const name = typeof action.name === "string" ? action.name.trim() : "";
+      if (!name || name.length > LIMITS.MAX_NAME_LENGTH) return state;
+      const index = state.systems.findIndex((system) => system.id === systemId);
+      if (index === -1 || state.systems[index].name === name) return state;
+      return {
+        ...state,
+        systems: state.systems.map((system, i) => (i === index ? { ...system, name } : system)),
       };
     }
 

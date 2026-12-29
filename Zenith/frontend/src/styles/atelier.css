@@ -762,6 +762,52 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
   gap: 2px;
 }
 
+.pop-item-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pop-item-row > .pop-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pop-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pop-item-action {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ink-caption);
+  opacity: 0.62;
+  transition:
+    opacity 120ms var(--ease-out),
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
+}
+
+.pop-item-row:hover .pop-item-action,
+.pop-item-row:focus-within .pop-item-action {
+  opacity: 1;
+}
+
+.pop-item-action:hover,
+.pop-item-action:focus-visible {
+  opacity: 1;
+  background: var(--bg-surface-2);
+  color: var(--ink-primary);
+}
+
 .pop-item {
   width: 100%;
   display: flex;
@@ -1302,6 +1348,47 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
   border: 1px solid var(--border-default);
   color: var(--ink-caption);
   flex-shrink: 0;
+}
+
+.tree-row-action {
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ink-caption);
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ease-out),
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
+}
+
+.tree-row[aria-selected="true"] .tree-row-action {
+  opacity: 0.64;
+  color: var(--ink-secondary);
+}
+
+.tree-row:hover .tree-row-action,
+.tree-row:focus-within .tree-row-action {
+  opacity: 1;
+}
+
+.tree-row-action:hover,
+.tree-row-action:focus-visible {
+  opacity: 1;
+  background: rgba(239, 237, 232, 0.09);
+  color: var(--ink-primary);
+}
+
+@media (hover: none) {
+  .tree-row-action,
+  .pop-item-action {
+    opacity: 0.8;
+  }
 }
 
 .rail-foot {
@@ -3320,6 +3407,16 @@ body.show-sprite-slots [data-sprite-slot="backdrop"]::after,
   .lab-state-btn {
     min-height: 44px;
   }
+  .pop-item-action {
+    width: 36px;
+    height: 36px;
+    opacity: 0.84;
+  }
+  .tree-row-action {
+    width: 30px;
+    height: 30px;
+    opacity: 0.82;
+  }
   .topbar .pill {
     padding: 0 7px;
     font-size: 11px;
@@ -3489,6 +3586,18 @@ body.is-mobile-preview .lab-state-btn,
 .app-shell.is-mobile-preview .pop-item,
 .app-shell.is-mobile-preview .lab-state-btn {
   min-height: 40px;
+}
+body.is-mobile-preview .pop-item-action,
+.app-shell.is-mobile-preview .pop-item-action {
+  width: 34px;
+  height: 34px;
+  opacity: 0.84;
+}
+body.is-mobile-preview .tree-row-action,
+.app-shell.is-mobile-preview .tree-row-action {
+  width: 28px;
+  height: 28px;
+  opacity: 0.82;
 }
 body.is-mobile-preview .zoom-pill,
 .app-shell.is-mobile-preview .zoom-pill {

@@ -11,8 +11,9 @@ import {
 test("a universe is bounded and enforces unique embedded identities and hierarchy", () => {
   const { universe } = createFixtureRecords();
   expect(() => assertUniverseAggregate(universe)).not.toThrow();
-  expect(() => assertUniverseAggregate({ ...universe, systems: [] })).toThrow("default General");
+  expect(() => assertUniverseAggregate({ ...universe, systems: [] })).toThrow("default system");
   expect(() => assertUniverseAggregate({ ...universe, systems: [...universe.systems, { ...universe.systems[0], _id: "second-default" }] })).toThrow("one default");
+  expect(() => assertUniverseAggregate({ ...universe, systems: [{ ...universe.systems[0], name: "Main Hub" }] })).not.toThrow();
   expect(() => assertUniverseAggregate({ ...universe, systems: [{ ...universe.systems[0], galaxyId: "other" }] })).toThrow("Invalid star system");
   expect(() => assertUniverseAggregate({ ...universe, sessions: [...universe.sessions, { ...universe.sessions[0], _id: "second-session" }] })).toThrow("duplicate embedded session");
   expect(() => assertUniverseAggregate({ ...universe, sessions: Array(limits.sessions + 1).fill(universe.sessions[0]) })).toThrow("record limit");
