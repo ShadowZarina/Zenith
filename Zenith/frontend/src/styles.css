@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css" layer(base);
-@import "./styles/atelier.css";
+/* atelier.css is imported directly in main.jsx so Bun HMR tracks edits to it. */
 
 /* =========================================================================
    ZENITH — "QUIET SPATIAL ATELIER"
