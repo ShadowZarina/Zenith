@@ -132,7 +132,7 @@ export function EntryScreen({
             <span className="entry-guillemet" aria-hidden="true">»</span>
           </h1>
           <p className="entry-lead">
-            A quiet spatial map for ideas, organizations, and constellations — no account required.
+            Map out connections — no account required.
           </p>
         </div>
 

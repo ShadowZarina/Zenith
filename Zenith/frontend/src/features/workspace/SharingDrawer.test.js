@@ -112,8 +112,8 @@ describe("getSharingPanelModel", () => {
       activeCount: 0,
       viewerCount: 0,
     });
-    expect(model.liveNotice).toContain("never returns stored keys, verifiers, or a list of active 7-day browser sessions");
-    expect(model.liveNotice).toContain("rotate or revoke the reusable viewer room key");
+    expect(model.liveNotice).toContain("Stored keys and active sessions aren't listed after creation.");
+    expect(model.liveNotice).toContain("rotate or revoke the viewer key");
     expect(model.liveNotice).toContain("Editor (owner)");
     expect(model.liveNotice).not.toContain("Mock preview");
     expect(model.liveNotice).not.toContain("0 / 64");
@@ -138,7 +138,8 @@ describe("getSharingPanelModel", () => {
       activeCount: 0,
       viewerCount: 0,
     });
-    expect(model.liveNotice).toContain("only the Editor (owner) can rotate or revoke the reusable viewer room key");
+    expect(model.liveNotice).toContain("Stored keys and active sessions aren't listed after creation.");
+    expect(model.liveNotice).toContain("Only the Editor (owner) can change viewer access.");
     expect(model.liveNotice).not.toContain("Mock preview");
     expect(model.description).toBe("Read-only universe access summary.");
   });

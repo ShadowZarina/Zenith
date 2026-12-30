@@ -87,8 +87,8 @@ export function getSharingPanelModel({
     : "Read-only universe access summary.";
 
   const liveNotice = canManageAccess
-    ? "The live API never returns stored keys, verifiers, or a list of active 7-day browser sessions after one-time issuance or rotation. Keep your saved Editor (owner) key somewhere safe; you can rotate or revoke the reusable viewer room key (or switch to public read-only) below."
-    : "The live API never returns stored keys, verifiers, or a list of active 7-day browser sessions after one-time issuance or rotation. Keep your saved room keys somewhere safe; only the Editor (owner) can rotate or revoke the reusable viewer room key.";
+    ? "Stored keys and active sessions aren't listed after creation. Keep your Editor (owner) key safe; you can rotate or revoke the viewer key below."
+    : "Stored keys and active sessions aren't listed after creation. Only the Editor (owner) can change viewer access.";
 
   const deleteUnsavedWarning = hasUnsavedChanges
     ? "Unsaved local edits in one or more star systems will be lost when this universe is deleted."
@@ -133,6 +133,10 @@ export function SharingDrawer({
   const copyTimerRef = useRef(null);
   const openGenRef = useRef(0);
   const mountedRef = useRef(true);
+  const cancelConfirmRef = useRef(null);
+  const makePublicBtnRef = useRef(null);
+  const revokeBtnRef = useRef(null);
+  const restoreFocusRef = useRef(null);
 
   function clearCopyTimer() {
     if (copyTimerRef.current !== null) {
@@ -166,6 +170,21 @@ export function SharingDrawer({
       setDeleting(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (confirmation) {
+      cancelConfirmRef.current?.focus();
+    } else if (restoreFocusRef.current) {
+      const target = restoreFocusRef.current === "public" ? makePublicBtnRef.current : revokeBtnRef.current;
+      restoreFocusRef.current = null;
+      target?.focus();
+    }
+  }, [confirmation]);
+
+  function cancelConfirmation() {
+    restoreFocusRef.current = confirmation;
+    setConfirmation(null);
+  }
 
   const viewerAccess = universe?.viewerAccess ?? "key";
   const {
@@ -233,6 +252,7 @@ export function SharingDrawer({
     const requestGen = openGenRef.current;
     setActionError("");
     setStatusMessage("");
+    restoreFocusRef.current = null;
     setConfirmation(null);
     setPendingAction(action);
     try {
@@ -586,6 +606,7 @@ export function SharingDrawer({
                 </Button>
 
                 <Button
+                  ref={makePublicBtnRef}
                   size="sm"
                   className="sharing-grid-btn"
                   onClick={() => setConfirmation("public")}
@@ -597,6 +618,7 @@ export function SharingDrawer({
               </div>
 
               <Button
+                ref={revokeBtnRef}
                 variant="danger"
                 size="sm"
                 className="sharing-full-btn"
@@ -607,14 +629,25 @@ export function SharingDrawer({
               </Button>
 
               {confirmation ? (
-                <div className="secret-box sharing-confirm-box" role="group" aria-label="Confirm viewer access change">
+                <div
+                  className="secret-box sharing-confirm-box"
+                  role="group"
+                  aria-label="Confirm viewer access change"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      cancelConfirmation();
+                    }
+                  }}
+                >
                   <p role="alert" className="sharing-note">
                     {confirmation === "public"
                       ? PUBLIC_ACCESS_WARNING
                       : "All viewer sessions will end and existing viewer links will stop working."}
                   </p>
                   <div className="sharing-confirm-actions">
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmation(null)}>Cancel</Button>
+                    <Button ref={cancelConfirmRef} size="sm" variant="ghost" onClick={cancelConfirmation}>Cancel</Button>
                     <Button size="sm" variant="danger" onClick={() => handleViewerAction(confirmation)}>
                       {confirmation === "public" ? "Confirm public access" : "Confirm revoke"}
                     </Button>
@@ -643,7 +676,13 @@ export function SharingDrawer({
                 Permanently deletes this universe and all galaxies, star systems, stars, and connections inside it, and signs out every device. Type{" "}
                 <strong style={{ color: "var(--ink-primary)" }}>{universeName}</strong> to confirm.
               </p>
-              <div className="sharing-danger-controls">
+              <form
+                className="sharing-danger-controls"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  handleDelete();
+                }}
+              >
                 <input
                   className="input"
                   value={deleteConfirmName}
@@ -652,16 +691,16 @@ export function SharingDrawer({
                   aria-label="Type universe name to confirm deletion"
                 />
                 <Button
+                  type="submit"
                   variant="danger"
                   size="sm"
                   className="sharing-full-btn"
                   disabled={!canDelete}
-                  onClick={handleDelete}
                 >
                   <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
                   <span>{deleting ? "Deleting…" : "Delete universe"}</span>
                 </Button>
-              </div>
+              </form>
             </div>
           </>
         ) : (
