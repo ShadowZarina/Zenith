@@ -5,9 +5,14 @@ import { createApiHandler } from "./api.js";
 import { errorResponse, logServerError, MAX_JSON_BYTES } from "./http.js";
 import { WS_CLOSE_CODES, WS_CLOSE_REASONS } from "./live/constants.js";
 import { createLiveHub } from "./live/hub.js";
+import { createStaticHandler } from "./static.js";
 import { startDeletionWorker } from "./universes/deletion-service.js";
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+
+export function isApiPath(pathname) {
+  return pathname === "/api" || pathname.startsWith("/api/");
+}
 
 export async function withShutdownTimeout(promise, timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS) {
   let timer;
@@ -24,6 +29,7 @@ export async function withShutdownTimeout(promise, timeoutMs = DEFAULT_SHUTDOWN_
 }
 
 export async function startServer(config = readConfig(), { shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS } = {}) {
+  const serveStatic = config.staticDir ? createStaticHandler(config.staticDir) : null;
   const connection = createDatabaseConnection(config.database);
   const getProductDatabase = createProductDatabase(connection.getDatabase);
   const liveHub = createLiveHub({
@@ -86,6 +92,13 @@ export async function startServer(config = readConfig(), { shutdownTimeoutMs = D
         if (pathname === "/api/live") {
           try {
             return await liveHub.upgrade(request, server);
+          } catch (error) {
+            return errorResponse(logServerError(request.method, error));
+          }
+        }
+        if (serveStatic && !isApiPath(pathname)) {
+          try {
+            return serveStatic(request);
           } catch (error) {
             return errorResponse(logServerError(request.method, error));
           }

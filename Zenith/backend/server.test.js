@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { withShutdownTimeout } from "./server.js";
+import { isApiPath, withShutdownTimeout } from "./server.js";
 
 test("withShutdownTimeout resolves fast promises and clears the timeout timer", async () => {
   const originalClearTimeout = globalThis.clearTimeout;
@@ -38,4 +38,15 @@ test("withShutdownTimeout propagates rejections and clears the timeout timer", a
 test("withShutdownTimeout rejects hanging promises after timeoutMs", async () => {
   const hanging = new Promise(() => {});
   await expect(withShutdownTimeout(hanging, 15)).rejects.toThrow("Shutdown step timed out after 15ms.");
+});
+
+test("isApiPath keeps /api and /api/* isolated from static asset serving", () => {
+  expect(isApiPath("/api")).toBe(true);
+  expect(isApiPath("/api/")).toBe(true);
+  expect(isApiPath("/api/health")).toBe(true);
+  expect(isApiPath("/api/live")).toBe(true);
+  expect(isApiPath("/api/unknown")).toBe(true);
+  expect(isApiPath("/")).toBe(false);
+  expect(isApiPath("/api-docs")).toBe(false);
+  expect(isApiPath("/assets/app.js")).toBe(false);
 });

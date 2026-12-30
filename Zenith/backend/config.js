@@ -86,6 +86,15 @@ function readOrigins(env, environment) {
   return [...new Set(origins)];
 }
 
+function readStaticDir(env) {
+  const value = env.ZENITH_STATIC_DIR;
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !value.trim() || value.includes("\0")) {
+    throw new ConfigurationError("ZENITH_STATIC_DIR", "provide a valid directory path or leave it unset");
+  }
+  return value.trim();
+}
+
 export function readConfig(env = process.env) {
   const environment = required(env, "ZENITH_ENV");
   if (!environments.includes(environment)) {
@@ -103,5 +112,12 @@ export function readConfig(env = process.env) {
   const database = environment === "test"
     ? readTestDatabaseConfig(env)
     : readDeploymentDatabaseConfig(env, environment);
-  return { environment, hostname, port, allowedOrigins: readOrigins(env, environment), database };
+  return {
+    environment,
+    hostname,
+    port,
+    allowedOrigins: readOrigins(env, environment),
+    database,
+    staticDir: readStaticDir(env),
+  };
 }

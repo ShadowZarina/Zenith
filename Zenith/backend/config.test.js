@@ -15,6 +15,14 @@ describe("backend configuration", () => {
     expect(config.hostname).toBe("127.0.0.1");
     expect(config.allowedOrigins).toEqual(["https://example.invalid", "http://127.0.0.1:3000"]);
     expect(config.database.name).toBe("zenith_staging");
+    expect(config.staticDir).toBeNull();
+  });
+
+  test("reads optional ZENITH_STATIC_DIR and rejects blank or NUL values", () => {
+    expect(readConfig({ ...staging, ZENITH_STATIC_DIR: "  /srv/zenith/dist  " }).staticDir).toBe("/srv/zenith/dist");
+    expect(() => readConfig({ ...staging, ZENITH_STATIC_DIR: "" })).toThrow(ConfigurationError);
+    expect(() => readConfig({ ...staging, ZENITH_STATIC_DIR: "   " })).toThrow(ConfigurationError);
+    expect(() => readConfig({ ...staging, ZENITH_STATIC_DIR: "/srv/dist\0" })).toThrow(ConfigurationError);
   });
 
   test.each([{}, { ...staging, ZENITH_PORT: "0" }, { ...staging, ZENITH_ENV: "dev" },
